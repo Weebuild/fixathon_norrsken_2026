@@ -21,9 +21,9 @@ code:
     //   2) bas/diskant-kvoten >= minRatio
     //   3) villkoren håller i minHits färska ljudblock i rad (ca 32 ms per block)
     // Alla tre går att ställa från dashboarden: sensitivity, margin, ratio, hits.
-    static float factor = 6.0f;
-    static float margin = 300.0f;
-    static float minRatio = 1.0f;
+    static float factor = 3.0f;
+    static float margin = 120.0f;
+    static float minRatio = 2.5f;
     static int minHits = 2;
     static int hits = 0;
     static float lastSlice = 0, lastChunk = 0, lastCrest = 0, lastHigh = 0, lastRatio = 0;
@@ -179,8 +179,11 @@ code:
                             tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, lastRatio, (unsigned)eventCount);
             }
             if (now - eventStartMs > 10000) flowLevel = flowLevel * 0.98f + lastChunk * 0.02f;
-          } else {
+          } else if (lastChunk < flowLevel * 2.0f) {
+            // lär bara in tyst bakgrund: annars kryper gränsen upp under knackningar och burken missas
             flowLevel = flowLevel * 0.99f + lastChunk * 0.01f;
+          } else {
+            flowLevel = flowLevel * 0.999f + lastChunk * 0.001f;
           }
         }
       }
