@@ -164,6 +164,7 @@
   <span class="sub" id="subtitle"></span>
   <span class="spacer"></span>
   <div class="seg"><button id="mCampus" class="on">Campus</button><button id="mBuilding">Studiecentrum</button></div>
+  <button onclick="location.href='villa.html'" title="Samma system i en vanlig svensk villa">Villa →</button>
   <span class="chip" id="chipLive"><span class="dot"></span><span id="chipLiveText">Atech-kort: ej anslutet</span></span>
   <button id="btnConnect" class="primary">Anslut Atech-kort</button>
   <button id="btnView">Schematisk vy</button>
@@ -706,7 +707,7 @@ function liveBoardMsg(b, msg) {
       break;
     case 'settings': if (p.factor) { lSens.value = p.factor; lSensV.textContent = fmtNum(p.factor, 1); } break;
     case 'button': b.btnAt = now; break;
-    case 'peer_alert': b.peerAt = now; b.peerFrom = p.from ?? b.peerFrom; break;   // kortet bekräftar att det larmar
+    case 'peer_alert': b.peerAt = now; b.peerFrom = p.from ?? b.peerFrom; b.peerOk = true; break;   // kortet bekräftar att det larmar
   }
 }
 // Ett kort hörde något: väck alla andra kort på samma rörsystem.
@@ -714,7 +715,11 @@ function relayToPeers(src) {
   for (const o of BOARDS) {
     if (o === src || !isLive(o) || Date.now() - o.detAt < 1000) continue;   // kortet hörde redan ljudet självt
     o.peerAt = Date.now(); o.peerFrom = src.name; flash(o.el.panel);
-    if (o.connected) sendAction(o, 'peer_alert', src.name);
+    if (!o.connected) continue;
+    sendAction(o, 'peer_alert', src.name);
+    // Äldre firmware (main.cpp utan peer_alert) svarar inte. Då används "calibrate" i stället:
+    // kortet lyser orange och visar LEARN.. i 2 s, så det syns ändå att larmet gick fram.
+    if (!o.peerOk) setTimeout(() => { if (!o.peerOk && o.connected) { logRaw(`${o.name}: inget svar på peer_alert, tänder via calibrate`); sendAction(o, 'calibrate', ''); } }, 700);
   }
 }
 // Hörde båda korten samma ljud? Jämför vem som hörde först och starkast.

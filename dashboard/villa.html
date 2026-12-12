@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Villa – läckagevakt, Physical AI-dashboard (demo)</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1012;
+    --surface-1: #191919;
+    --surface-2: #222324;
+    --border: #2e2f31;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --good: #0aac23;
+    --accent: #338ced;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text-primary);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
+  button { white-space: nowrap; font: inherit; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: #4a4b4e; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: #3a1616; border-color: #6b2525; }
+  button.active { border-color: var(--accent); color: #fff; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; background: transparent; color: var(--text-secondary); }
+  .seg button.on { background: #2b3a4d; color: #fff; }
+
+  header { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; white-space: nowrap; }
+  header .sub { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  header .spacer { flex: 1; }
+  header > button, header > .seg, header > .chip { flex-shrink: 0; }
+  header .sub { display: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+  .chip.on .dot { background: var(--good); box-shadow: 0 0 6px var(--good); }
+  .chip.on { color: var(--text-primary); }
+
+  main { position: absolute; top: 52px; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1fr 390px; }
+  #stage { position: relative; overflow: hidden; }
+  #three, #labels { position: absolute; inset: 0; }
+  #labels { pointer-events: none; z-index: 1; }
+  #legend, #schematic, #hint { z-index: 2; }
+  .lbl { font-size: 11px; color: var(--text-primary); background: rgba(20,20,22,.78); border: 1px solid var(--border);
+    padding: 2px 6px; border-radius: 4px; white-space: nowrap; transform: translateY(-8px); }
+  .lbl.small { font-size: 10px; padding: 1px 5px; }
+  .lbl.bld { color: var(--text-secondary); background: transparent; border: none; font-size: 12px; letter-spacing: .02em; }
+  .lbl.comp { color: #c4c7cc; background: rgba(20,20,22,.6); border: none; font-size: 10px; padding: 1px 4px; }
+  .lbl .st { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .lbl.live { border-color: var(--accent); }
+
+  #legend { position: absolute; left: 14px; top: 12px; background: rgba(25,25,25,.9); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; display: grid; gap: 3px; font-size: 12px; max-width: 270px; }
+  #legend .head { font-size: 11px; color: var(--text-secondary); margin-bottom: 2px; }
+  #legend label { display: flex; align-items: center; gap: 7px; color: var(--text-primary); cursor: pointer; user-select: none; }
+  #legend label.off { color: #666; }
+  #legend input { margin: 0; accent-color: var(--accent); }
+  #legend .sws { display: inline-flex; gap: 2px; }
+  #legend .sw { width: 14px; height: 4px; border-radius: 2px; }
+  #legend .row { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); }
+  #legend .disclaimer { font-size: 11px; color: var(--text-secondary); border-top: 1px solid var(--border); padding-top: 5px; margin-top: 3px; }
+  #hint { position: absolute; left: 14px; bottom: 12px; color: var(--text-secondary); font-size: 12px; }
+
+  #schematic { position: absolute; right: 14px; bottom: 12px; width: 380px; background: rgba(25,25,25,.94);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  #schematic h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  #schematic svg { width: 100%; height: auto; display: block; }
+  #schematic svg .node { cursor: pointer; }
+
+  aside { border-left: 1px solid var(--border); background: var(--surface-1); overflow-y: auto; padding: 12px; display: grid;
+    gap: 12px; align-content: start; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; }
+  .tile .k { color: var(--text-secondary); font-size: 11px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .v small { font-size: 12px; color: var(--text-secondary); font-weight: 400; margin-left: 2px; }
+  .card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .card h2 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+  .card .meta { color: var(--text-secondary); font-size: 11px; margin-bottom: 8px; }
+  .card .sys { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-primary); margin-bottom: 4px; }
+  .status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+  .status i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+    font-size: 10px; color: #111; }
+  .risk-row { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; }
+  .risk-big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chart { position: relative; margin-top: 6px; }
+  .chart .ct { font-size: 11px; color: var(--text-secondary); display: flex; justify-content: space-between; }
+  .chart svg { width: 100%; height: 84px; display: block; }
+  .tip { position: absolute; pointer-events: none; background: #0f0f10; border: 1px solid var(--border); border-radius: 4px;
+    padding: 3px 6px; font-size: 11px; white-space: nowrap; display: none; transform: translate(-50%, -110%); }
+  .alerts { display: grid; gap: 6px; max-height: 170px; overflow-y: auto; }
+  .alert { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12px;
+    padding: 6px 8px; background: #1b1b1c; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
+  .alert time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--text-secondary); font-size: 12px; }
+  .tblwrap { max-height: 300px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; background: var(--surface-2); }
+  td.num, th.num { text-align: right; }
+  td .sw { display: inline-block; width: 10px; height: 4px; border-radius: 2px; margin-right: 5px; vertical-align: 2px; }
+  tr.sel td { background: #24303f; }
+  tbody tr { cursor: pointer; }
+  #rawlog { font: 11px/1.35 ui-monospace, Menlo, monospace; color: var(--text-secondary); max-height: 110px; overflow-y: auto;
+    white-space: pre-wrap; word-break: break-all; }
+  .note { color: var(--text-secondary); font-size: 11px; }
+  .save .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 2px; }
+  .save .formula { font-size: 11px; color: var(--text-secondary); margin: 3px 0 6px; }
+  .save details summary { cursor: pointer; font-size: 11px; color: #6aabf1; }
+  .save .assump { display: grid; grid-template-columns: 1fr 72px; gap: 4px 8px; margin-top: 6px; font-size: 11px; color: var(--text-secondary); align-items: center; }
+  .save input, .assump input { width: 72px; background: #151516; color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; font: inherit; text-align: right; }
+  .incident { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; display: grid; gap: 3px; }
+  .incident .row { display: flex; justify-content: space-between; gap: 8px; }
+  .incident .row span:first-child { color: var(--text-secondary); }
+  .incident b { font-variant-numeric: tabular-nums; }
+  .incident .saved b { color: #6fdc7f; font-size: 15px; }
+  .valve-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; margin: 2px 0 6px; }
+  .valve-row button:disabled { opacity: .45; cursor: default; }
+  .auto { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .lbl.loc { border-color: #dc3c3d; color: #fff; background: rgba(70,16,16,.88); font-size: 10.5px; }
+  #nResult b { color: var(--text-primary); }
+  /* roller */
+  body[data-roll="agare"] .vvs-only { display: none !important; }
+  body[data-roll="vvs"] .agare-only { display: none !important; }
+  /* statuskort */
+  .hero { padding: 14px; border-width: 1px; }
+  .hero .hk { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+  .hero .ht { font-size: 21px; font-weight: 700; line-height: 1.2; margin: 3px 0 4px; }
+  .hero .hs { color: var(--text-secondary); font-size: 13px; }
+  .hero.ok { border-color: #1f5a2a; background: linear-gradient(180deg, #16241a, var(--surface-2)); }
+  .hero.ok .ht { color: #7fe08d; }
+  .hero.alarm { border-color: #8a2a2a; background: linear-gradient(180deg, #3a1515, var(--surface-2)); animation: pulse 1.4s ease-in-out infinite; }
+  .hero.alarm .ht { color: #ff8a8a; }
+  .hero.stopped { border-color: #8a5a1f; background: linear-gradient(180deg, #33240f, var(--surface-2)); }
+  .hero.stopped .ht { color: #ffc070; }
+  .hero.learn .ht { color: #9cc3f0; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(220,60,61,.25); } }
+  .hero .bar { height: 6px; background: #2b2c2e; border-radius: 3px; overflow: hidden; margin: 8px 0 6px; }
+  .hero .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .hero ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
+  .hero .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .hero .facts div { background: rgba(0,0,0,.25); border-radius: 6px; padding: 6px 8px; }
+  .hero .facts span { display: block; font-size: 10.5px; color: var(--text-secondary); }
+  .hero .facts b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .hero .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  /* VVS-panel */
+  .tech { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 8px; font-size: 12px; }
+  .tech div { background: #1b1b1c; border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+  .tech span { display: block; color: var(--text-secondary); font-size: 10.5px; }
+  .zbars { display: grid; gap: 4px; margin: 4px 0 8px; font-size: 12px; }
+  .zbar { display: grid; grid-template-columns: 64px 1fr 92px; gap: 8px; align-items: center; }
+  .zbar .tr { height: 8px; background: #2b2c2e; border-radius: 4px; overflow: hidden; }
+  .zbar .tr i { display: block; height: 100%; border-radius: 4px; }
+  .zbar em { font-style: normal; color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+  .cause { font-size: 12.5px; background: #24303f; border: 1px solid #355070; border-radius: 6px; padding: 7px 9px; margin-bottom: 8px; }
+  /* mobilnotis, bildtext, hemknapp */
+  .toast { position: absolute; right: 14px; top: 56px; z-index: 5; width: 320px; background: rgba(245,245,247,.97); color: #111;
+    border-radius: 16px; padding: 10px 13px; box-shadow: 0 12px 40px rgba(0,0,0,.5); font-size: 13px;
+    transform: translateY(-140%); transition: transform .45s cubic-bezier(.2,.9,.3,1.2); }
+  .toast.show { transform: none; }
+  .toast .app { font-size: 11px; color: #666; display: flex; justify-content: space-between; margin-bottom: 2px; }
+  .toast b { display: block; }
+  #caption { position: absolute; left: 14px; bottom: 40px; z-index: 4; max-width: calc(100% - 430px); text-align: left;
+    background: rgba(15,16,18,.88); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; font-size: 17px; display: none; }
+  #homeBtn { position: absolute; right: 14px; top: 12px; z-index: 3; }
+  .lbl.comp.dim { display: none; }
+  #legend .opt { color: var(--text-secondary); }
+  #report { display: none; }
+  @media print {
+    body { overflow: visible; background: #fff; color: #000; }
+    body > *:not(#report) { display: none !important; }
+    #report { display: block; font: 12pt/1.5 -apple-system, sans-serif; padding: 10mm; color: #000; }
+    #report h1 { font-size: 20pt; margin: 0 0 4pt; } #report table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
+    #report td { border-bottom: 1px solid #ccc; padding: 4pt 2pt; color: #000; } #report td:first-child { color: #555; width: 45%; }
+    #report .small { color: #555; font-size: 9pt; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1 id="title">Villa · vatten och värme</h1>
+  <span class="sub" id="subtitle"></span>
+  <span class="spacer"></span>
+  <div class="seg" id="roleSeg" title="Visa för husägare eller för VVS-tekniker"><button data-roll="agare">Husägare</button><button data-roll="vvs">VVS-tekniker</button></div>
+  <button id="btnDemo" title="Spelar upp ett scenario med en läcka under diskbänken">▶ Spela upp demo</button>
+  <div class="seg" style="display:none"><button id="mCampus">Campus</button><button id="mBuilding" class="on">Villa</button></div>
+  <button onclick="location.href='index.html'" title="Tillbaka till campus och Studiecentrum">← Campus</button>
+  <span class="chip" id="chipLive"><span class="dot"></span><span id="chipLiveText">Atech-kort: ej anslutet</span></span>
+  <button id="btnConnect" class="primary">Anslut Atech-kort</button>
+  <button id="btnView">Schematisk vy</button>
+  <button id="btnLeak" class="danger">Simulera läcka</button>
+  <button id="btnReset">Återställ</button>
+</header>
+
+<main>
+  <section id="stage">
+    <div id="three"></div>
+    <div id="labels"></div>
+    <div id="legend"></div>
+    <button id="homeBtn">⟲ Hela huset</button>
+    <div class="toast" id="toast"></div>
+    <div id="caption"></div>
+    <div id="hint">Dra för att rotera · scrolla för att zooma · högerklick för att panorera · klicka på en sensor</div>
+    <div id="schematic">
+      <h3 id="schemTitle">Schema</h3>
+      <svg id="schemSvg" viewBox="0 0 340 210" role="img" aria-label="Schema med sensorstatus"></svg>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card hero" id="hero"><div id="heroBody"></div><div id="heroActs" class="acts"></div></div>
+
+    <div class="card save" id="saveCard">
+      <h2>Vattenbesparing</h2>
+      <div class="note">Prognos per år (ändra antal villor nedan)</div>
+      <div class="big" id="saveYear">–</div>
+      <div class="formula" id="saveFormula"></div>
+      <details><summary>Ändra antaganden</summary><div class="assump">
+        <label for="aB">Villor (Sverige har ca 2 miljoner småhus)</label><input id="aB" type="number" value="1" min="0">
+        <label for="aL">Dolda läckor per villa och år</label><input id="aL" type="number" value="0.5" step="0.1" min="0">
+        <label for="aF">Snittflöde per läcka (l/s, rinnande WC ≈ 0,05)</label><input id="aF" type="number" value="0.05" step="0.01" min="0">
+        <label for="aD">Dygn till upptäckt utan sensorer</label><input id="aD" type="number" value="60" min="0">
+        <label for="aH">Timmar till avstängning med systemet</label><input id="aH" type="number" value="0.1" step="0.1" min="0">
+        <label for="aP">Vattenpris inkl. avlopp (kr/m³, antagande)</label><input id="aP" type="number" value="50" min="0">
+      </div></details>
+      <div class="incident" id="incident"><span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span></div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile"><div class="k">Sensorer online</div><div class="v" id="kOnline">–</div></div>
+      <div class="tile"><div class="k">Aktiva larm</div><div class="v" id="kAlarms">–</div></div>
+      <div class="tile"><div class="k" id="kTempLabel">Värme framledning</div><div class="v" id="kTemp">–</div></div>
+      <div class="tile"><div class="k">Högsta läckagerisk</div><div class="v" id="kRisk">–</div></div>
+    </div>
+
+    <div class="card" id="detail">
+      <h2 id="dName">–</h2>
+      <div class="sys" id="dSys"></div>
+      <div class="meta" id="dMeta">–</div>
+      <div class="risk-row">
+        <div><div class="note">AI-bedömd läckagerisk</div><div class="risk-big" id="dRisk">–</div></div>
+        <div id="dStatus"></div>
+      </div>
+      <div id="dTech" class="vvs-only"></div>
+      <div class="valve-row"><span id="dValve"></span><button id="btnValve">Stäng ventil</button></div>
+      <label class="note auto vvs-only"><input type="checkbox" id="autoShut" checked> Stäng vattenfelsbrytaren (motorventil efter vattenmätaren) automatiskt vid Läcka på kall- eller varmvatten. Kräver att ljud och fukt är överens. Värmesystem och avlopp ger larm till ägaren.</label>
+      <div class="chart" id="cRisk"><div class="ct"><span>Läckagerisk (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div class="chart" id="cNoise"><div class="ct"><span>Ljudnivå i röret (dB, akustisk läckagesignal)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div class="chart" id="cHum"><div class="ct"><span>Luftfuktighet vid sensorn (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div class="chart vvs-only" id="cTemp"><div class="ct"><span>Rörtemperatur (°C)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+    </div>
+
+    <div class="card" id="nightCard">
+      <h2>Nattflödesanalys</h2>
+      <div class="meta vvs-only" id="nMeta">Inkommande vattenmätare. Mitt i natten ska flödet vara nära noll, så ett förhöjt nattminimum avslöjar dolda läckor. Simulerat dygn: en halvtimme per halv sekund.</div>
+      <div class="chart" id="cFlow"><div class="ct"><span id="nTitle">Flöde in (m³/h)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div id="nResult" class="note" style="margin-top:6px"></div>
+      <div class="valve-row" style="margin-top:8px"><span class="note">Dold läcka där ingen sensor sitter, t.ex. ett rinnande WC (0,03 l/s)</span><button id="btnHidden">Simulera dold läcka</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Larmlogg</h2>
+      <div class="alerts" id="alerts"><div class="empty">Inga larm.</div></div>
+    </div>
+
+    <div class="card vvs-only">
+      <h2 id="tblTitle">Sensorer</h2>
+      <div class="tblwrap">
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th class="num">°C</th><th class="num">dB</th><th class="num">Fukt</th><th class="num">Risk</th></tr></thead>
+        <tbody id="tbl"></tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="card vvs-only">
+      <h2>Rådata från Atech-kortet</h2>
+      <div class="note" style="margin-bottom:6px">Kortet läses via Web Serial (Chrome/Edge, USB-datakabel, 115200 baud, en JSON-rad per event)
+        och driver live-sensorn B2 på tvättstugans golv. Mikrofon ger ljudnivå, AHT20 ger temp och fukt, IMU ger vibration.</div>
+      <div id="rawlog">–</div>
+    </div>
+
+    <div class="note vvs-only">
+      AI-modell: varje sensor kalibrerar sin egen baslinje (första ca 15 s) och räknar avvikelser (z-värden) för ljud, fukt,
+      temperaturfall och vibration. Avvikelserna viktas ihop till en läckagerisk med en logistisk funktion, och ljudavvikelsen
+      ger ett uppskattat läckflöde i l/s. Nattflödesanalysen jämför mätarens nattminimum mot ett inlärt normalvärde.
+      Lokaliseringen mellan sensorer är i demon simulerad (i drift: korskorrelation av ljud mellan två sensorer).
+      Villan är illustrativ: en typisk svensk villa i 1,5 plan med källare och bergvärme, inte ett verkligt hus.
+    </div>
+  </aside>
+</main>
+<div id="report"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/* =================== System och ledningstyper =================== */
+const SYS = {
+  fv:    { label: 'Värmesystem (radiatorer, golvvärme)', issue: 'läckande radiatorventiler och kopplingar, korrosion, tryckfall i systemet' },
+  kyla:  { label: 'Fjärrkyla / komfortkyla', issue: 'kondens, läckande ventiler och kopplingar, korrosion' },
+  kv:    { label: 'Kallvatten (dricksvatten)', issue: 'läckande kopplingar och slangar till disk- och tvättmaskin, frysskador i utekran, rörbrott' },
+  vv:    { label: 'Tappvarmvatten', issue: 'läckage vid dusch och WC, trasigt tätskikt i badrummet, fuktskador i bjälklag' },
+  sp:    { label: 'Sprinkler / brandvatten', issue: 'läckande sprinklerhuvuden, korrosion i stillastående vatten, frysrisk' },
+  spill: { label: 'Spillvatten (avlopp)', issue: 'rotinträngning, sättningar, stopp, läckage i bottenledningar' },
+  dag:   { label: 'Dagvatten / dränering', issue: 'stopp i stuprör och dränering, fukt i källarväggar, översvämning vid skyfall' },
+  geo:   { label: 'Bergvärme (köldbärare)', issue: 'köldbärarläckage i kollektorslangen, tryckfall i kretsen till borrhålet' },
+};
+const KIND = {
+  fvs:   { sys: 'fv',    color: '#e76624', label: 'Värme fram' },
+  fvr:   { sys: 'fv',    color: '#338ced', label: 'Värme retur' },
+  fks:   { sys: 'kyla',  color: '#00a888', label: 'Kyla fram' },
+  fkr:   { sys: 'kyla',  color: '#0f6e5e', label: 'Kyla retur' },
+  kv:    { sys: 'kv',    color: '#d28e05', label: 'Kallvatten' },
+  vv:    { sys: 'vv',    color: '#e24d8b', label: 'Tappvarmvatten' },
+  vvc:   { sys: 'vv',    color: '#9887ef', label: 'VV-cirkulation' },
+  sp:    { sys: 'sp',    color: '#c8ccd2', label: 'Sprinkler' },
+  spill: { sys: 'spill', color: '#8b6b4a', label: 'Spillvatten' },
+  dag:   { sys: 'dag',   color: '#5f7a8a', label: 'Dagvatten' },
+  geo:   { sys: 'geo',   color: '#9bb53a', label: 'Köldbärare' },
+};
+const SYS_KINDS = Object.fromEntries(Object.keys(SYS).map(k => [k, Object.keys(KIND).filter(x => KIND[x].sys === k)]));
+const SYS_COLOR = k => KIND[SYS_KINDS[k][0]].color;
+const MODE_SYS = { campus: ['fv', 'kyla', 'kv', 'sp', 'spill', 'dag', 'geo'], building: ['kv', 'vv', 'fv', 'geo', 'spill', 'dag'] };
+const hidden = new Set();
+
+const ALARM_COLOR = '#dc3c3d';
+const STATUS = [
+  { key: 'good', label: 'Normal', icon: '✓', color: '#0aac23', min: 0 },
+  { key: 'warning', label: 'Bevaka', icon: '!', color: '#fbb315', min: 30 },
+  { key: 'serious', label: 'Misstänkt läcka', icon: '▲', color: '#f18a59', min: 60 },
+  { key: 'critical', label: 'Läcka', icon: '✖', color: '#dc3c3d', min: 80 },
+];
+const statusOf = r => [...STATUS].reverse().find(s => r >= s.min);
+const WATER_SYS = new Set(['fv', 'kyla', 'kv', 'vv', 'sp']);   // räknas som förlorat vatten
+const VALVE_SYS = new Set(['kv', 'vv']);  // vattenfelsbrytaren efter mätaren stänger allt tappvatten
+const TRUE_FLOW = 0.16; // l/s vid full simulerad läcka
+let autoShut = true, lastIncidentId = null;
+const BASE_TEMP = { fv: 80, kyla: 9, kv: 10, vv: 57, sp: 12, spill: 19, dag: 9, geo: 5 };
+
+/* =================== Sensorer =================== */
+const CY = { fv: -1.6, kyla: -2.2, kv: -2.0, sp: -2.2, spill: -3.6, dag: -3.2, geo: -1.2 }; // djup under mark på campus
+const CAMPUS_FV_NODES = [
+  { id: 'S1', name: 'Ventilkammare Nord', pos: [-40, 0] },
+  { id: 'S2', name: 'Korsning E/M', pos: [0, 0], live: true },
+  { id: 'S3', name: 'Korsning Väst', pos: [45, 0] },
+  { id: 'S4', name: 'Grenpunkt E-huset', pos: [-20, -28] },
+  { id: 'S5', name: 'Grenpunkt M-huset', pos: [25, -28] },
+  { id: 'S6', name: 'Grenpunkt Kemicentrum', pos: [20, 30] },
+  { id: 'S7', name: 'Grenpunkt Studiecentrum', pos: [-25, 30] },
+  { id: 'S8', name: 'Grenpunkt V-huset', pos: [60, 25] },
+];
+const CAMPUS_SENSORS = [
+  ...CAMPUS_FV_NODES.map(n => ({ ...n, sys: 'fv', pos3: [n.pos[0], CY.fv, n.pos[1]], temp: 82 - Math.hypot(n.pos[0] + 72, n.pos[1]) * 0.06 })),
+  { id: 'K1', sys: 'kyla', name: 'Fjärrkyla, stråk väst', pos3: [-60, CY.kyla, 3.5] },
+  { id: 'K2', sys: 'kyla', name: 'Fjärrkyla, stråk mitt', pos3: [-15, CY.kyla, 3.5] },
+  { id: 'K3', sys: 'kyla', name: 'Fjärrkyla, stråk öst', pos3: [22, CY.kyla, 3.5] },
+  { id: 'V1', sys: 'kv', name: 'Vattenledning, servisventil väst', pos3: [-100, CY.kv, -3] },
+  { id: 'V2', sys: 'kv', name: 'Vattenledning, stråk mitt', pos3: [-8, CY.kv, -3] },
+  { id: 'V3', sys: 'kv', name: 'Vattenledning, stråk öst', pos3: [31, CY.kv, -3] },
+  { id: 'BR1', sys: 'sp', name: 'Brandvattenledning och brandposter', pos3: [-28, CY.sp, -4.1] },
+  { id: 'A1', sys: 'spill', name: 'Spillvattenbrunn väst', pos3: [-88, CY.spill, -5.4] },
+  { id: 'A2', sys: 'spill', name: 'Spillvattenbrunn öst', pos3: [12, CY.spill, -5.4] },
+  { id: 'D1', sys: 'dag', name: 'Dagvattenbrunn, huvudstråk', pos3: [35, CY.dag, 5.4] },
+  { id: 'G1', sys: 'geo', name: 'Borrhålslager Kemicentrum', pos3: [37, CY.geo, 46], desc: 'Kollektorkretsen från borrhålsfältet in till Kemicentrums värmepumpar.' },
+];
+const BUILDING_SENSORS = [
+  { id: 'B1', sys: 'kv', name: 'Servisledning och vattenmätare', pos3: [5.4, -1.5, 4.45], temp: 9, desc: 'Där kommunens vatten kommer in genom källarväggen, vid huvudkranen och mätaren.' },
+  { id: 'B2', sys: 'kv', name: 'Tvättstuga, golv vid bergvärmepump och tvättmaskin', pos3: [3.4, -2.3, 2.3], temp: 18, hum: 45, live: true, desc: 'Golvsensor i tvättstugan: läckage från tvättmaskin, varmvattenberedare och kopplingar. Styr vattenfelsbrytaren.' },
+  { id: 'B3', sys: 'kv', name: 'Kök, under diskbänken', pos3: [-3.4, 0.15, 3.7], temp: 14, desc: 'Diskmaskinens slang och bänkblandarens kopplingar: en av de vanligaste vattenskadorna i villor.' },
+  { id: 'B4', sys: 'vv', name: 'Badrum övervåning, dusch och WC', pos3: [4.1, 2.8, -3.1], temp: 38, desc: 'Under duschens golvbrunn och bakom WC: tätskiktet läcker ofta i flera år innan det syns i taket under.' },
+  { id: 'B5', sys: 'kv', name: 'Utekran på fasaden', pos3: [6.9, 0.5, 2.0], temp: 8, desc: 'Frysrisk: en utekran som inte stängts av inför vintern kan spricka inne i väggen.' },
+  { id: 'B6', sys: 'fv', name: 'Radiatorkrets, plan 1 och övervåning', pos3: [-5.5, 0.9, -3.9], temp: 45, desc: 'Radiatorventiler och kopplingar längs ytterväggarna.' },
+  { id: 'B7', sys: 'fv', name: 'Golvvärme badrum, fördelare', pos3: [5.1, 3.1, -0.8], temp: 34, desc: 'Fördelaren för golvvärmeslingan under badrumsgolvet.' },
+  { id: 'B8', sys: 'geo', name: 'Köldbärare till borrhålet', pos3: [-12.8, -0.8, 1.2], temp: 4, desc: 'Kollektorslangen från bergvärmepumpen genom trädgården till borrhålet.' },
+  { id: 'B9', sys: 'spill', name: 'Bottenledning under källargolvet', pos3: [0.5, -2.75, 4.1], temp: 16, desc: 'Avloppet från kök, badrum och golvbrunn under källargolvet, där läckage sällan upptäcks i tid.' },
+  { id: 'B10', sys: 'dag', name: 'Stuprör och dagvattenledning', pos3: [6.15, 1.5, 4.75], temp: 9, desc: 'Takvattnet från stupröret ner i marken och ut till dagvattennätet.' },
+  { id: 'B11', sys: 'dag', name: 'Källarvägg och dränering', pos3: [-6.0, -2.0, -4.6], temp: 10, hum: 55, desc: 'Fukt i källarväggen när dräneringen är igensatt eller vid skyfall.' },
+];
+
+const HIST = 120, CALIB = 30;
+const sensors = [
+  
+  ...BUILDING_SENSORS.map((n, i) => ({ ...n, mode: 'building', i })),
+].map(s => ({
+  ...s,
+  base: { temp: s.temp ?? BASE_TEMP[s.sys], noise: 22 + (s.i % 3) * 2, hum: s.hum ?? 40 + (s.i % 4), vib: 0.02 },
+  leak: 0, leakTarget: 0, hist: { temp: [], noise: [], hum: [], vib: [], risk: [], t: [] }, cur: {}, risk: 0, lastLive: 0,
+  valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null,
+}));
+const sensorById = Object.fromEntries(sensors.map(s => [s.id, s]));
+// Rum (för husägaren) och teknisk data (för VVS). Typiska val i en svensk villa, illustrativt.
+const TECH = {
+  B1: ['vid vattenmätaren', 'PEM 32 servis, Cu 22 mm efter mätaren', 'Huvudkran och mätarkopplingar', 'Läckande packning i mätarkopplingen eller huvudkranen'],
+  B2: ['i tvättstugan', 'Cu 15 mm, PEX 16 till tvättmaskin', 'Tvättmaskinsventil, beredarens säkerhetsventil', 'Tvättmaskinens slang eller beredarens säkerhetsventil'],
+  B3: ['under diskbänken', 'PEX 16 i rör-i-rör, Cu 12 till blandare', 'Diskmaskinsventil och blandarslangar', 'Läckande koppling eller slang till diskmaskinen'],
+  B4: ['i badrummet på övervåningen', 'PEX 16 i rör-i-rör från kopplingsskåp', 'Golvbrunn med klämring, WC-anslutning, tätskikt', 'Otät klämring i golvbrunnen eller läckande WC-anslutning'],
+  B5: ['vid utekranen', 'Cu 15 mm genom yttervägg', 'Frostfri utekastare', 'Frostsprängd utekastare inne i väggen'],
+  B6: ['vid radiatorerna', 'Cu 15 mm / PEX 16 radiatorledning', 'Radiatorventiler och luftningsskruvar', 'Läckande radiatorventil eller koppling'],
+  B7: ['vid golvvärmefördelaren', 'PEX 16 golvvärmeslinga', 'Fördelare med flödesmätare', 'Otät koppling på golvvärmefördelaren'],
+  B8: ['vid kollektorslangen i trädgården', 'PE 40 kollektor, köldbärare etanol/vatten', 'Kollektorslang och borrhålsanslutning', 'Läckage i kollektorslangen, köldbärare ut i marken'],
+  B9: ['under källargolvet', 'PP/PVC 110 bottenledning', 'Bottenledning och golvbrunnsanslutning', 'Spricka eller sättning i bottenledningen'],
+  B10: ['vid stupröret', 'PVC 110 dagvatten', 'Stuprörsanslutning och dagvattenbrunn', 'Stopp eller otät anslutning vid stupröret'],
+  B11: ['i källarväggen', 'Dränering PVC 110, spolbrunn', 'Dränering och spolbrunn', 'Igensatt dränering eller högt grundvatten'],
+};
+for (const [id, [room, pipe, part, cause]] of Object.entries(TECH)) Object.assign(sensorById[id], { room, pipe, part, cause });
+
+let mode = 'building';
+const selected = { campus: 'S2', building: 'B2' };
+const liveIdFor = m => m === 'campus' ? 'S2' : 'B2';
+
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const push = (arr, v) => { arr.push(v); if (arr.length > HIST) arr.shift(); };
+const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))) || 1e-6; };
+
+function simulate(s) {
+  s.leak += (s.leakTarget - s.leak) * 0.06;
+  const L = s.leak;
+  return {
+    temp: s.base.temp - 7 * L + gauss() * 0.25,
+    noise: s.base.noise + 34 * L + gauss() * 1.6 + (L > 0.2 ? Math.random() * 6 * L : 0),
+    hum: s.base.hum + 32 * L + gauss() * 0.5,
+    vib: s.base.vib + 0.25 * L + Math.abs(gauss()) * 0.008,
+  };
+}
+function scoreRisk(s) {
+  const h = s.hist;
+  if (h.noise.length < CALIB + 3) return 0;
+  const z = (key, sign = 1) => {
+    const ref = h[key].slice(0, CALIB);
+    const recent = mean(h[key].slice(-4));
+    const sd = Math.max(std(ref), key === 'temp' ? 0.3 : key === 'vib' ? 0.01 : 1);
+    return Math.max(0, sign * (recent - mean(ref)) / sd);
+  };
+  s.zN = z('noise'); s.zH = z('hum');
+  s.zT = z('temp', -1); s.zV = z('vib');
+  const x = 0.55 * s.zN + 0.45 * s.zH + 0.35 * s.zT + 0.25 * s.zV - 5;
+  return 100 / (1 + Math.exp(-x));
+}
+function tick() {
+  const now = Date.now();
+  for (const s of sensors) {
+    const useLive = s.id === liveIdFor(mode) && liveConnected && now - s.lastLive < 3000;
+    const r = useLive ? { ...simulate(s), ...liveValues } : simulate(s);
+    s.cur = r;
+    push(s.hist.t, now);
+    for (const k of ['temp', 'noise', 'hum', 'vib']) push(s.hist[k], r[k]);
+    s.risk = scoreRisk(s);
+    push(s.hist.risk, s.risk);
+    const st = statusOf(s.risk);
+    if (st.key !== s.statusKey) {
+      if (s.statusKey && STATUS.indexOf(st) > STATUS.findIndex(x => x.key === s.statusKey) && st.key !== 'good') logAlert(s, st);
+      if (s.id === liveIdFor(mode) && liveConnected) boardStatus(st.key);
+      s.statusKey = st.key;
+    }
+    // vattenbokföring: verkligt flöde (simulerat), AI-uppskattat flöde, tider
+    s.trueFlow = s.valveClosed ? 0 : s.leak * TRUE_FLOW;
+    if (!s.leakStartAt && s.risk >= 30) { s.leakStartAt = now; lastIncidentId = s.id; if (!s.loc) pickLoc(s); }
+    if (s.leakStartAt && !s.closedAt) s.lostL += s.trueFlow * 0.5;
+    const ref = s.hist.noise.slice(0, CALIB);
+    s.estFlow = s.risk >= 30 && ref.length ? Math.max(0, (mean(s.hist.noise.slice(-4)) - mean(ref)) / 34 * TRUE_FLOW) : 0;
+    s.estPeak = Math.max(s.estPeak, s.estFlow);
+    if (s.leakStartAt && !s.detectedAt && s.risk >= 60) s.detectedAt = now;
+    if (s.risk >= 80 && !s.critAt) s.critAt = now;
+    const pol = valvePolicy(s);
+    // I husen: stäng zonventilen automatiskt, men bara när två oberoende signaler (ljud och fukt) är överens.
+    if (pol === 'auto' && autoShut && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500 && s.zN > 3 && s.zH > 3) closeValve(s, 'auto');
+    // I marknätet: föreslå avstängning, driften bekräftar.
+    if (pol === 'confirm' && s.critAt && !s.proposedAt && !s.valveClosed) { s.proposedAt = now; logNote(s, 'Avstängning föreslagen, väntar på drift', '#f18a59', '?'); }
+  }
+  tickMeters();
+  updateLocMarkers();
+  updateUI();
+}
+
+/* =================== Läcka, ventil, lokalisering =================== */
+function startLeak(s) {
+  Object.assign(s, { acked: false, leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null });
+  lastIncidentId = s.id; pickLoc(s);
+}
+// auto: zonventil i ett hus. confirm: sektioneringsventil i marknätet (driften bekräftar). alarm: ingen avstängning av systemet.
+function valvePolicy(s) {
+  if (!VALVE_SYS.has(s.sys)) return 'alarm';
+  return s.mode === 'building' ? 'auto' : 'confirm';
+}
+function closeValve(s, how) {
+  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0; s.closedBy = how;
+  logNote(s, how === 'auto' ? 'Vattenfelsbrytaren stängde automatiskt' : how === 'confirmed' ? 'Avstängning bekräftad av drift' : 'Ventil stängd manuellt', '#338ced', '■');
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
+}
+function openValve(s) {
+  s.valveClosed = false; s.closedAt = null; s.critAt = null; s.proposedAt = null; s.closedBy = null;
+  logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
+}
+function pickLoc(s) {
+  const view = VIEWS[s.mode];
+  const cands = view.pipes.filter(p => p.to === s.id && p.len > 3);
+  if (!cands.length) return;
+  const p = cands[Math.floor(Math.random() * cands.length)];
+  s.loc = { pi: view.pipes.indexOf(p), u: 0.25 + Math.random() * 0.5, err: Math.random() < 0.5 ? -1 : 1 };
+}
+function updateLocMarkers() {
+  for (const [m, view] of Object.entries(VIEWS)) {
+    view.locObjs ??= {};
+    for (const s of sensors.filter(x => x.mode === m)) {
+      let o = view.locObjs[s.id];
+      const show = s.loc && (s.risk >= 30 || s.valveClosed) && !hidden.has(s.sys);
+      if (!show) { if (o) { o.sphere.visible = o.tube.visible = o.labelObj.visible = false; } continue; }
+      const pipe = view.pipes[s.loc.pi];
+      if (!o) {
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(pipe.radius * 2.4, 20, 14), new THREE.MeshBasicMaterial({ color: ALARM_COLOR }));
+        const tube = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: ALARM_COLOR, transparent: true, opacity: 0.35, depthWrite: false }));
+        view.scene.add(sphere, tube);
+        const el = document.createElement('div'); el.className = 'lbl loc';
+        const labelObj = new CSS2DObject(el); view.scene.add(labelObj); view.labels.push(el);
+        o = view.locObjs[s.id] = { sphere, tube, labelObj, el, pipe };
+      }
+      const conf = Math.min(1, Math.max(0, (s.risk - 30) / 55));
+      const d = s.valveClosed ? 0.02 : 0.02 + 0.33 * (1 - conf);
+      const uEst = Math.min(1, Math.max(0, s.loc.u + s.loc.err * d * 0.5));
+      const pt = o.pipe.curve.getPointAt(uEst);
+      o.sphere.position.copy(pt);
+      const a = Math.max(0, uEst - d), b = Math.min(1, uEst + d);
+      const pts = Array.from({ length: 16 }, (_, i) => o.pipe.curve.getPointAt(a + (b - a) * i / 15));
+      o.tube.geometry.dispose();
+      o.tube.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, o.pipe.radius * 1.9, 10, false);
+      o.labelObj.position.set(pt.x, pt.y + o.pipe.radius * 6 + (m === 'campus' ? 2 : 0.4), pt.z);
+      const dist = pt.distanceTo(new THREE.Vector3(...s.pos3));
+      o.el.textContent = `Läcka här ±${fmtNum(d * o.pipe.len, 1)} m · ${fmtNum(dist, 0)} m från ${s.id}`;
+      o.sphere.visible = o.tube.visible = o.labelObj.visible = true;
+    }
+  }
+}
+
+/* =================== Nattflöde (vattenmätare per vy) =================== */
+const METERS = {
+  building: { hidden: false, name: 'Vattenmätare villa', peak: 0.35, night: 0.004, thr: 0.04, hour: 12, pts: [], baseline: null, last: null },
+};
+const HIDDEN_FLOW = 0.03; // l/s, rinnande WC
+function tickMeters() {
+  for (const [m, mt] of Object.entries(METERS)) {
+    mt.hour = (mt.hour + 0.5) % 24;
+    const h = mt.hour;
+    const day = h > 6 && h < 20 ? Math.pow(Math.sin(Math.PI * (h - 6) / 14), 1.5) : 0;
+    const use = (mt.night + (mt.peak - mt.night) * day) * (1 + 0.04 * gauss());
+    const leak = sensors.filter(s => s.mode === m && WATER_SYS.has(s.sys)).reduce((a, s) => a + s.trueFlow * 3.6, 0) + (mt.hidden ? HIDDEN_FLOW * 3.6 : 0);
+    mt.pts.push({ h, v: Math.max(0, use + leak) }); if (mt.pts.length > 48) mt.pts.shift();
+    if (h === 4) { // nattfönstret 02–04 är slut: utvärdera
+      const mnf = Math.min(...mt.pts.slice(-4).map(p => p.v));
+      if (mt.baseline === null) mt.last = { learning: true, mnf };
+      else {
+        const excess = mnf - mt.baseline;
+        mt.last = { mnf, excess, base: mt.baseline, leak: excess > mt.thr };
+        if (mt.last.leak) logNote({ id: m === 'campus' ? 'Mätare' : 'Mätare', name: mt.name, sys: 'kv' }, `Förhöjt nattflöde: +${fmtNum(excess, 2)} m³/h`, '#f18a59', '▲');
+      }
+      if (mt.baseline === null) mt.baseline = mnf;
+      else if (!(mt.last && mt.last.leak)) mt.baseline = 0.7 * mt.baseline + 0.3 * mnf;
+    }
+  }
+}
+const fmtNum = (v, d = 0) => Number(v).toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtL = v => v >= 1e6 ? `${fmtNum(v / 1e6, 1)} miljoner` : fmtNum(v, v < 100 ? 1 : 0);
+
+/* =================== Atech-kort via Web Serial =================== */
+let liveConnected = false; const liveValues = {};
+const rawlog = document.getElementById('rawlog'); const rawLines = [];
+function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.shift(); rawlog.textContent = rawLines.join('\n'); rawlog.scrollTop = 1e9; }
+// Atech-protokoll och event-nycklar: se docs/integrationsguide.md. Firmware: firmware/lacksensor.
+let serialWriter = null;
+// Instansnamn för actions (neopixel_fill, valve_speed, spk_play_rtttl). Uppdateras från kortets boot-rad.
+const INST = { neopixel: 'neopixel', dc_motor: 'valve', speaker: 'spk' };
+// Klämventilen (cad/): kammen ska vridas ett halvt varv. Kalibrera med `atech send valve_speed 150` + `atech send valve_stop`.
+const VALVE_SPEED = 150, VALVE_MS = 1200;
+function handleEvent(msg) {
+  // Atech-kortet skickar {"type":"event","payload":{"event_type","key","value","source"}}; ack-rader ignoreras.
+  // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions (se INST).
+  if (msg.type === 'boot') { for (const m of msg.payload?.modules ?? []) if (m.module in INST) INST[m.module] = m.instance; return; }
+  if (msg.type === 'ack') { ackNext(); return; }
+  if (msg.type && msg.type !== 'event') return;
+  const ev = msg.payload ?? msg;
+  const s = sensorById[liveIdFor(mode)];
+  const key = String(ev.key ?? ev.event_type ?? '').toLowerCase();
+  const val = ev.value;
+  const num = typeof val === 'number' ? val : parseFloat(val);
+  if (val && typeof val === 'object') {
+    if ('temperature' in val) liveValues.temp = +val.temperature;
+    if ('humidity' in val) liveValues.hum = +val.humidity;
+    const ax = val.x ?? val.ax, ay = val.y ?? val.ay, az = val.z ?? val.az;
+    if (ax !== undefined) liveValues.vib = Math.abs(Math.hypot(+ax, +ay || 0, +az || 0) - 1);
+  } else if (!Number.isNaN(num)) {
+    if (/tilt|orientation|shake/.test(key)) { /* lutning/läge är inte vibration; imu_vibration används i stället */ }
+    else if (/mic|level|sound|audio/.test(key)) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
+    else if (/hum/.test(key)) liveValues.hum = num;
+    else if (/temp|aht/.test(key)) liveValues.temp = num;
+    else if (/accel|imu|icm|orient|gyro|vib|shake/.test(key)) liveValues.vib = Math.abs(num);
+  }
+  s.lastLive = Date.now();
+}
+// Actions köas: nästa skickas först när kortet svarat med en ack (eller efter 600 ms).
+const actionQueue = []; let actionBusy = null;
+function sendAction(key, value) {
+  const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
+  actionQueue.push(JSON.stringify({ action: key, value: v }));
+  pumpActions();
+}
+function pumpActions() {
+  if (actionBusy || !actionQueue.length) return;
+  const line = actionQueue.shift();
+  logRaw('→ ' + line);
+  if (!serialWriter) return pumpActions();
+  serialWriter.write(line + '\n').catch(e => logRaw('Fel vid sändning: ' + e.message));
+  actionBusy = setTimeout(ackNext, 600);
+}
+function ackNext() { clearTimeout(actionBusy); actionBusy = null; pumpActions(); }
+const LED = { good: { r: 0, g: 60, b: 0 }, warning: { r: 120, g: 80, b: 0 }, serious: { r: 170, g: 50, b: 0 }, critical: { r: 255, g: 0, b: 0 } };
+function boardStatus(key) {
+  sendAction(`${INST.neopixel}_fill`, LED[key]);
+  if (key === 'critical') sendAction(`${INST.speaker}_play_rtttl`, 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
+}
+async function connectSerial() {
+  if (!('serial' in navigator)) { alert('Web Serial kräver Chrome eller Edge.'); return; }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    liveConnected = true;
+    const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(() => {});
+    serialWriter = enc.writable.getWriter();
+    resetSensor(sensorById[liveIdFor(mode)]);
+    setLiveChip();
+    sendAction(`${INST.speaker}_set_volume`, 0.4); boardStatus('good');
+    const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        logRaw(line);
+        try { handleEvent(JSON.parse(line)); } catch { /* inte JSON */ }
+      }
+    }
+  } catch (e) { logRaw('Fel: ' + e.message); }
+  liveConnected = false; serialWriter = null; actionQueue.length = 0; ackNext(); setLiveChip();
+}
+function setLiveChip() {
+  document.getElementById('chipLive').classList.toggle('on', liveConnected);
+  document.getElementById('chipLiveText').textContent = liveConnected ? `Atech-kort: live på ${liveIdFor(mode)}` : 'Atech-kort: ej anslutet';
+}
+function resetSensor(s) {
+  for (const k in s.hist) s.hist[k] = [];
+  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null, acked: false, _toastC: null, _toastV: null });
+}
+
+/* =================== Three.js-grund =================== */
+const host = document.getElementById('three');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+host.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: document.getElementById('labels') });
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+function makeScene() {
+  const sc = new THREE.Scene();
+  sc.background = new THREE.Color('#0f1012');
+  sc.add(new THREE.HemisphereLight('#c9d6ff', '#202020', 0.9));
+  const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(60, 120, 40); sc.add(sun);
+  return sc;
+}
+function offsetPath(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let n1 = null, n2 = null;
+    if (i > 0) { const dx = p[0] - a[0], dz = p[1] - a[1], l = Math.hypot(dx, dz); n1 = [-dz / l, dx / l]; }
+    if (i < pts.length - 1) { const dx = b[0] - p[0], dz = b[1] - p[1], l = Math.hypot(dx, dz); n2 = [-dz / l, dx / l]; }
+    let n = n1 && n2 ? [n1[0] + n2[0], n1[1] + n2[1]] : (n1 || n2);
+    const l = Math.hypot(n[0], n[1]); n = [n[0] / l, n[1] / l];
+    const cos = n1 && n2 ? n[0] * n1[0] + n[1] * n1[1] : 1;
+    return [p[0] + n[0] * d / cos, p[1] + n[1] * d / cos];
+  });
+}
+function roundedCurve(pts3, r) {
+  const v = pts3.map(p => new THREE.Vector3(...p));
+  const path = new THREE.CurvePath();
+  let start = v[0];
+  for (let i = 1; i < v.length; i++) {
+    if (i < v.length - 1) {
+      const inDir = v[i].clone().sub(v[i - 1]).normalize(), outDir = v[i + 1].clone().sub(v[i]).normalize();
+      const rr = Math.min(r, v[i].distanceTo(v[i - 1]) / 2, v[i + 1].distanceTo(v[i]) / 2);
+      const p1 = v[i].clone().addScaledVector(inDir, -rr), p2 = v[i].clone().addScaledVector(outDir, rr);
+      path.add(new THREE.LineCurve3(start, p1));
+      path.add(new THREE.QuadraticBezierCurve3(p1, v[i], p2));
+      start = p2;
+    } else path.add(new THREE.LineCurve3(start, v[i]));
+  }
+  return path;
+}
+
+const VIEWS = {};
+const newView = (home, top) => ({ scene: makeScene(), pipes: [], flows: [], pickables: [], sensorObjs: {}, labels: [], sysObjs: [], home, top });
+function addLabel(view, text, cls, pos, sys) {
+  const el = document.createElement('div'); el.className = 'lbl ' + cls; el.innerHTML = text; if (sys) el.dataset.sys = sys;
+  const o = new CSS2DObject(el); o.position.set(...pos); view.scene.add(o); view.labels.push(el);
+  if (sys) view.sysObjs.push({ sys, obj: o });
+  return el;
+}
+function addPipe(view, { to, kind, pts, radius, corner, spacing, speed, reverse = false }) {
+  const curve = roundedCurve(pts, corner);
+  const len = curve.getLength();
+  const col = new THREE.Color(KIND[kind].color);
+  const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.4, transparent: true, opacity: 0.92 });
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, Math.round(len * 3)), radius, 10, false), mat);
+  view.scene.add(mesh);
+  const pipe = { to, kind, sys: KIND[kind].sys, mesh, curve, len, radius };
+  view.pipes.push(pipe);
+  const n = Math.max(2, Math.round(len / spacing));
+  const pmat = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.45) });
+  const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(radius * 0.72, 8, 8), pmat, n);
+  view.scene.add(inst);
+  view.flows.push({ pipe, inst, n, phase: Math.random(), speed, reverse });
+  view.sysObjs.push({ sys: pipe.sys, obj: mesh }, { sys: pipe.sys, obj: inst });
+}
+function addSensor(view, s, sc, groundRing) {
+  const pos = s.pos3, scn = view.scene;
+  const mk = geo => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#0aac23', emissive: '#0aac23', emissiveIntensity: 0.6 }));
+  const g = new THREE.Group(); scn.add(g);
+  const body = mk(new THREE.SphereGeometry(1.7 * sc, 24, 16)); body.position.set(...pos); body.userData.id = s.id; g.add(body);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * sc, 0.12 * sc, 7 * sc, 6), new THREE.MeshBasicMaterial({ color: '#6b6f78' }));
+  stem.position.set(pos[0], pos[1] + 3.5 * sc, pos[2]); g.add(stem);
+  const beacon = mk(new THREE.OctahedronGeometry(1.1 * sc)); beacon.position.set(pos[0], pos[1] + 7.6 * sc, pos[2]); beacon.userData.id = s.id; g.add(beacon);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.2 * sc, 2.6 * sc, 40), new THREE.MeshBasicMaterial({ color: ALARM_COLOR, transparent: true, opacity: 0, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(pos[0], groundRing ? 0.1 : pos[1], pos[2]); g.add(ring);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(3 * sc, 8, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(pos[0], pos[1] + 3.5 * sc, pos[2]); hit.userData.id = s.id; g.add(hit);
+  view.pickables.push(body, beacon, hit);
+  const label = addLabel(view, '', (sc < 0.9 && !groundRing ? 'small ' : '') + (s.live ? 'live' : ''), [pos[0], pos[1] + 10.5 * sc, pos[2]], s.sys);
+  view.sysObjs.push({ sys: s.sys, obj: g });
+  view.sensorObjs[s.id] = { body, beacon, ring, label };
+}
+function box(view, size, pos, { color = '#3a3d44', opacity = 0.5, edges = '#8a93a6', edgeOpacity = 0.6, metal = 0.1, sys } = {}) {
+  const g = new THREE.BoxGeometry(...size);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, transparent: opacity < 1, opacity, roughness: 0.6, metalness: metal, depthWrite: opacity >= 1 }));
+  m.position.set(...pos); view.scene.add(m);
+  if (sys) view.sysObjs.push({ sys, obj: m });
+  if (edges) {
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: edges, transparent: true, opacity: edgeOpacity }));
+    e.position.set(...pos); view.scene.add(e); if (sys) view.sysObjs.push({ sys, obj: e });
+  }
+  return m;
+}
+function cyl(view, r, h, pos, color, axis = 'y', sys) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 20), new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.35 }));
+  m.position.set(...pos);
+  if (axis === 'x') m.rotation.z = Math.PI / 2; if (axis === 'z') m.rotation.x = Math.PI / 2;
+  view.scene.add(m); if (sys) view.sysObjs.push({ sys, obj: m }); return m;
+}
+
+/* =================== Vy: villa =================== */
+// Meter. Huset x -6..6, z -4.5..4.5. Källare y -2.4..0, plan 1 y 0..2.6, övervåning 2.6..5, nock 7,4.
+// Gatan med kommunalt VA ligger vid z = 14. Borrhålet i trädgården vid x -12,8.
+const BP = [];
+const P = (to, kind, pts, radius = 0.055, extra = {}) => BP.push({ to, kind, pts, radius, ...extra });
+// Kallvatten: servis in, mätare, vattenfelsbrytare, fördelning i källaren
+P('B1', 'kv', [[5.4, -1.8, 14], [5.4, -1.8, 4.0], [5.4, -0.9, 4.0]], 0.07);
+P('B2', 'kv', [[5.4, -0.9, 4.0], [5.4, -0.4, 4.0], [2.8, -0.4, 4.0], [2.8, -1.4, 4.0]]);
+P('B2', 'kv', [[4.5, -0.4, 4.0], [4.5, -0.4, 3.5], [4.5, -0.75, 3.5]], 0.045);
+P('B3', 'kv', [[2.8, -0.4, 4.0], [-3.0, -0.4, 4.0], [-3.0, 0.6, 4.0]]);
+P('B4', 'kv', [[3.2, -0.4, 4.0], [3.2, -0.4, -1.2], [3.2, 2.9, -1.2], [3.2, 2.9, -3.4], [4.3, 2.9, -3.4]]);
+P('B5', 'kv', [[5.4, -0.6, 4.0], [5.4, -0.6, 2.0], [6.4, -0.6, 2.0], [6.4, 0.5, 2.0], [6.9, 0.5, 2.0]], 0.045);
+// Tappvarmvatten från bergvärmepumpens beredare
+P('B3', 'vv', [[4.2, -0.25, 3.0], [-2.6, -0.25, 3.0], [-2.6, -0.25, 3.9], [-2.6, 0.6, 3.9]]);
+P('B4', 'vv', [[3.6, -0.25, 3.0], [3.6, -0.25, -1.5], [3.6, 3.1, -1.5], [3.6, 3.1, -3.0], [4.4, 3.1, -3.0]]);
+// Värme: radiatorkrets och golvvärme i badrummet
+P('B6', 'fvs', [[4.8, -0.55, 2.8], [4.8, -0.55, -3.9], [-5.5, -0.55, -3.9], [-5.5, 2.95, -3.9], [1.5, 2.95, -3.9]]);
+P('B6', 'fvr', [[1.5, 3.15, -3.65], [-5.2, 3.15, -3.65], [-5.2, -0.75, -3.65], [4.95, -0.75, -3.65], [4.95, -0.75, 2.8]]);
+for (const x of [-3.5, 0.5]) { P('B6', 'fvs', [[x, -0.55, -3.9], [x, 0.3, -3.9], [x, 0.3, -4.15]], 0.035); P('B6', 'fvs', [[x - 1, 3.0, -3.9], [x - 1, 3.0, -4.15]], 0.035); }
+P('B7', 'fvs', [[5.1, -0.55, 2.6], [5.1, -0.55, -0.8], [5.1, 2.75, -0.8], [2.4, 2.68, -1.3], [2.4, 2.68, -1.9], [5.4, 2.68, -1.9], [5.4, 2.68, -2.5], [2.4, 2.68, -2.5], [2.4, 2.68, -3.1], [5.4, 2.68, -3.1], [5.4, 2.68, -3.7], [2.4, 2.68, -3.7], [2.2, 2.75, -4.1], [5.35, 2.75, -4.1], [5.35, 2.75, -0.8]], 0.035);
+P('B7', 'fvr', [[5.35, 2.6, -0.8], [5.35, -0.75, -0.8], [5.35, -0.75, 2.6]], 0.04);
+// Bergvärme: köldbärare ut genom källarväggen till borrhålet (i verkligheten 150–200 m djupt)
+P('B8', 'geo', [[3.9, -1.0, 3.2], [-6.0, -1.0, 3.2], [-13.0, -1.0, 3.2], [-13.0, -1.0, -2.0], [-13.0, -12, -2.0]], 0.06, { speed: 0.6 });
+P('B8', 'geo', [[-12.6, -12, -2.0], [-12.6, -0.8, -2.0], [-12.6, -0.8, 3.45], [3.9, -0.8, 3.45]], 0.06, { speed: 0.6 });
+// Spillvatten: badrum, kök och golvbrunn till bottenledning och ut till gatan
+P('B9', 'spill', [[4.3, 2.55, -3.0], [5.6, 2.55, -3.0], [5.6, -2.75, -3.0], [5.6, -2.75, 4.1], [5.6, -2.9, 14]], 0.075);
+P('B9', 'spill', [[-3.0, 0.35, 4.15], [-3.0, -2.75, 4.15], [5.6, -2.75, 4.15]], 0.06);
+P('B9', 'spill', [[3.4, -2.45, 1.8], [3.4, -2.75, 1.8], [5.6, -2.75, 1.8]], 0.05);
+// Dagvatten: stuprör, dränering runt grunden, spolbrunn
+for (const z of [4.75, -4.75]) P('B10', 'dag', [[-6.1, 4.85, z], [6.15, 4.85, z], [6.15, -0.6, z], [6.9, -1.1, z]], 0.06);
+P('B10', 'dag', [[6.9, -1.1, -4.75], [6.9, -1.1, 4.75], [6.9, -1.3, 14]], 0.07);
+P('B11', 'dag', [[-6.6, -2.6, 5.1], [-6.6, -2.6, -5.1], [6.6, -2.6, -5.1], [6.6, -2.6, -2.0]], 0.06);
+P('B11', 'dag', [[-6.6, -2.6, 5.1], [6.6, -2.6, 5.1], [6.6, -2.6, -2.0]], 0.06);
+P('B11', 'dag', [[6.6, -2.6, -2.0], [7.6, -2.6, -2.0], [7.6, 0.1, -2.0]], 0.06);
+
+{
+  const v = VIEWS.building = newView({ pos: [-19, 12, 21], target: [-1.2, 0.2, 0] }, { pos: [0, 1.4, 28], target: [0, 1.4, 0] });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 34), new THREE.MeshStandardMaterial({ color: '#1d2a22', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(-3, -0.02, 2); v.scene.add(ground);
+  box(v, [40, 0.05, 3], [-3, -0.01, 15.5], { color: '#2a2c31', opacity: 0.6, edges: null });
+  addLabel(v, 'Gata: kommunalt vatten, spill- och dagvatten', 'comp', [-6, 0.4, 15.5]);
+  // huset: källare, plan 1, övervåning och sadeltak
+  for (const [y, o] of [[-2.4, 0.15], [0, 0.12], [2.6, 0.12]]) box(v, [12, 0.08, 9], [0, y, 0], { opacity: o, edges: '#596173', edgeOpacity: 0.7 });
+  box(v, [12, 7.4, 9], [0, 1.3, 0], { opacity: 0.0, edges: null });
+  box(v, [12, 2.4, 9], [0, -1.2, 0], { opacity: 0.05, edges: '#8a93a6', edgeOpacity: 0.5 });
+  box(v, [12, 2.6, 9], [0, 1.3, 0], { opacity: 0.04, edges: '#8a93a6', edgeOpacity: 0.5 });
+  box(v, [12, 1.0, 9], [0, 3.1, 0], { opacity: 0.04, edges: '#8a93a6', edgeOpacity: 0.5 });
+  {
+    const sh = new THREE.Shape(); sh.moveTo(-4.9, 0); sh.lineTo(4.9, 0); sh.lineTo(0, 3.8); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 12.6, bevelEnabled: false }); g.translate(0, 0, -6.3); g.rotateY(Math.PI / 2);
+    const roof = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b3a32', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
+    roof.position.y = 3.6; v.scene.add(roof);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: '#c08a7a', transparent: true, opacity: 0.5 }));
+    e.position.y = 3.6; v.scene.add(e);
+  }
+  box(v, [3.6, 2.4, 4.4], [4.2, -1.2, 2.3], { opacity: 0.05, edges: '#c4a45a', edgeOpacity: 0.45 });
+  box(v, [3.6, 2.2, 3.4], [3.8, 3.7, -2.8], { opacity: 0.05, edges: '#c4a45a', edgeOpacity: 0.45 });
+  box(v, [5.5, 2.6, 4.4], [-3.2, 1.3, 2.3], { opacity: 0.03, edges: '#c4a45a', edgeOpacity: 0.35 });
+  addLabel(v, 'Villa, 1,5 plan med källare (illustrativ)', 'bld', [0, 8.4, 0]);
+  for (const [t, y] of [['Källare', -1.2], ['Plan 1', 1.3], ['Övervåning', 3.6]]) addLabel(v, t, 'bld', [-7.4, y, -4.5]);
+  addLabel(v, 'Tvättstuga', 'comp', [2.6, -0.2, 0.3]); addLabel(v, 'Kök', 'comp', [-4.8, 2.2, 3.8]); addLabel(v, 'Badrum', 'comp', [1.0, 3.4, -2.0]);
+  // tvättstuga: bergvärmepump med beredare, vattenmätare, vattenfelsbrytare, tvättmaskin, golvbrunn
+  box(v, [0.6, 1.8, 0.65], [4.5, -1.5, 3.4], { color: '#d9dde2', opacity: 0.95, edges: '#ffffff', edgeOpacity: 0.4 });
+  addLabel(v, 'Bergvärmepump med VVB', 'comp', [4.6, -2.2, 3.4]);
+  box(v, [0.25, 0.18, 0.18], [5.4, -1.2, 4.0], { color: '#2d6cb3', opacity: 1, edges: '#9cc3f0', sys: 'kv' });
+  cyl(v, 0.11, 0.22, [5.4, -0.72, 4.0], '#3f7fd6', 'y', 'kv');
+  addLabel(v, 'Vattenmätare + vattenfelsbrytare', 'comp', [6.6, -1.0, 4.3], 'kv');
+  box(v, [0.6, 0.85, 0.6], [2.8, -1.97, 4.0], { color: '#e6e8ea', opacity: 0.9, edges: '#ffffff', edgeOpacity: 0.3 });
+  addLabel(v, 'Tvättmaskin', 'comp', [2.0, -1.4, 4.0]);
+  box(v, [0.3, 0.03, 0.3], [3.4, -2.37, 1.8], { color: '#444', opacity: 1, edges: '#888', sys: 'spill' });
+  addLabel(v, 'Golvbrunn', 'comp', [3.0, -2.2, 1.4], 'spill');
+  // kök, badrum
+  box(v, [1.8, 0.9, 0.6], [-3.0, 0.45, 4.1], { color: '#8b7a62', opacity: 0.6, edges: '#d8c9a8', edgeOpacity: 0.5 });
+  addLabel(v, 'Diskbänk + diskmaskin', 'comp', [-4.6, 0.5, 4.4]);
+  box(v, [0.9, 0.05, 0.9], [4.6, 2.63, -3.3], { color: '#a7b4c2', opacity: 0.8, edges: '#e0e6ee' });
+  box(v, [0.4, 0.45, 0.6], [4.4, 2.85, -1.9], { color: '#e6e8ea', opacity: 0.9, edges: '#ffffff', edgeOpacity: 0.3 });
+  addLabel(v, 'Dusch, WC, tätskikt', 'comp', [5.0, 2.6, -4.3]);
+  box(v, [0.5, 0.3, 0.1], [5.1, 2.95, -0.75], { color: '#b48a3c', opacity: 1, edges: '#e0c07a', sys: 'fv' });
+  addLabel(v, 'Golvvärmefördelare', 'comp', [5.6, 3.5, -0.4], 'fv');
+  // radiatorer
+  for (const x of [-3.5, 0.5]) box(v, [1.4, 0.5, 0.08], [x, 0.6, -4.25], { color: '#d9dde2', opacity: 0.9, edges: '#ffffff', edgeOpacity: 0.3, sys: 'fv' });
+  for (const x of [-4.5, -0.5]) box(v, [1.2, 0.45, 0.08], [x, 3.25, -4.25], { color: '#d9dde2', opacity: 0.9, edges: '#ffffff', edgeOpacity: 0.3, sys: 'fv' });
+  addLabel(v, 'Radiatorer', 'comp', [0.5, 1.2, -4.5], 'fv');
+  // utekran, stuprör, spolbrunn, borrhål
+  cyl(v, 0.05, 0.25, [7.0, 0.5, 2.0], '#c0c4ca', 'x', 'kv');
+  addLabel(v, 'Utekran', 'comp', [7.4, 0.9, 2.0], 'kv');
+  addLabel(v, 'Stuprör', 'comp', [6.4, 4.4, 4.9], 'dag');
+  addLabel(v, 'Dränering runt grunden', 'comp', [-6.6, -2.3, -5.4], 'dag');
+  cyl(v, 0.2, 2.8, [7.6, -1.3, -2.0], '#3b4a55', 'y', 'dag'); addLabel(v, 'Spolbrunn', 'comp', [7.6, 0.4, -2.0], 'dag');
+  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 12.4, 16), new THREE.MeshStandardMaterial({ color: '#9bb53a', transparent: true, opacity: 0.12, depthWrite: false }));
+  hole.position.set(-12.8, -6.2, -2.0); v.scene.add(hole); v.sysObjs.push({ sys: 'geo', obj: hole });
+  addLabel(v, 'Borrhål (i verkligheten 150–200 m djupt)', 'comp', [-12.8, -12.6, -2.0], 'geo');
+  addLabel(v, 'Kollektorslang', 'comp', [-9.5, -0.4, 3.3], 'geo');
+
+  for (const p of BP) addPipe(v, { ...p, corner: 0.2, spacing: 0.45, speed: p.speed ?? 1.1 });
+  for (const s of sensors.filter(s => s.mode === 'building')) addSensor(v, s, 0.1, false);
+}
+
+/* =================== Kamera, klick, animation =================== */
+let camTween = null, schematicView = false;
+function flyTo(spec, instant = false) {
+  const to = new THREE.Vector3(...spec.pos), tTo = new THREE.Vector3(...spec.target);
+  if (instant) { camera.position.copy(to); controls.target.copy(tTo); camTween = null; return; }
+  camTween = { from: camera.position.clone(), to, tFrom: controls.target.clone(), tTo, t: 0 };
+}
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hits = ray.intersectObjects(VIEWS[mode].pickables).filter(h => h.object.userData.enter || !hidden.has(sensorById[h.object.userData.id].sys));
+  const hit = hits[0];
+  if (!hit) return;
+  if (hit.object.userData.enter) setMode(hit.object.userData.enter);
+  else select(hit.object.userData.id);
+});
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock();
+const m4 = new THREE.Matrix4();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+  const view = VIEWS[mode];
+  if (camTween) {
+    camTween.t = Math.min(1, camTween.t + dt / 1.2);
+    const k = camTween.t < .5 ? 2 * camTween.t ** 2 : 1 - (-2 * camTween.t + 2) ** 2 / 2;
+    camera.position.lerpVectors(camTween.from, camTween.to, k);
+    controls.target.lerpVectors(camTween.tFrom, camTween.tTo, k);
+    if (camTween.t >= 1) camTween = null;
+  }
+  for (const f of view.flows) {
+    if (!f.inst.visible) continue;
+    const s = sensorById[f.pipe.to];
+    f.phase = (f.phase + dt * f.speed * (s?.valveClosed ? 0 : 1 - 0.5 * (s?.leak ?? 0)) / f.pipe.len) % 1;
+    for (let i = 0; i < f.n; i++) {
+      let u = (f.phase + i / f.n) % 1;
+      if (f.reverse) u = 1 - u;
+      m4.makeTranslation(f.pipe.curve.getPointAt(u));
+      f.inst.setMatrixAt(i, m4);
+    }
+    f.inst.instanceMatrix.needsUpdate = true;
+  }
+  for (const [id, o] of Object.entries(view.sensorObjs)) {
+    const s = sensorById[id], st = statusOf(s.risk);
+    const alarm = st.key === 'serious' || st.key === 'critical';
+    o.beacon.rotation.y += dt * 1.2;
+    o.body.scale.setScalar((alarm ? 1 + 0.25 * Math.sin(t * 8) : 1) * (id === selected[mode] ? 1.3 : 1));
+    o.ring.material.opacity = alarm ? 0.35 + 0.35 * Math.sin(t * 6) : 0;
+    o.ring.scale.setScalar(alarm ? 1 + ((t * 0.8) % 1) * 2.5 : 1);
+  }
+  for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 6);
+  for (const o of Object.values(view.locObjs ?? {})) o.sphere.scale.setScalar(1 + 0.3 * Math.sin(t * 7));
+  controls.update();
+  renderer.render(view.scene, camera); labelRenderer.render(view.scene, camera);
+}
+
+/* =================== Scheman (SVG) =================== */
+const svg = document.getElementById('schemSvg');
+const svgLine = (to, kind, pts, w = 2) => `<polyline data-to="${to}" data-k="${kind}" points="${pts.map(p => p.map(n => +n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${KIND[kind].color}" stroke-width="${w}" stroke-linejoin="round"/>`;
+const svgTxt = (x, y, t, a = 'start', c = '#9c9c9c', s = 8) => `<text x="${x}" y="${y}" fill="${c}" font-size="${s}" text-anchor="${a}" pointer-events="none">${t}</text>`;
+const svgNode = (id, x, y, left = false, r = 5.5, fs = 8.5) => `<g class="node" data-id="${id}" data-sys="${sensorById[id].sys}"><circle cx="${x}" cy="${y}" r="${r}" fill="#0aac23" stroke="#191919" stroke-width="2"/>${svgTxt(left ? x - r - 2 : x + r + 2, y - r, id + (sensorById[id].live ? ' · live' : ''), left ? 'end' : 'start', '#efefef', fs)}</g>`;
+
+function campusSchematic() {
+  const SX = x => (x + 112) * 340 / 204, SY = z => (z + 58) * 210 / 116;
+  let h = '';
+  for (const b of CAMPUS_BUILDINGS) h += `<rect x="${SX(b.c[0] - b.s[0] / 2)}" y="${SY(b.c[1] - b.s[1] / 2)}" width="${b.s[0] * 340 / 204}" height="${b.s[1] * 210 / 116}" rx="2" fill="${b.enter ? '#2b3a4d' : '#2a2c31'}" stroke="${b.enter ? '#9cc3f0' : '#4a4e57'}" ${b.enter ? 'class="node" data-enter="building"' : ''}/>
+    ${svgTxt(SX(b.c[0]), SY(b.c[1]) + 3, b.name.split(' ')[0], 'middle', '#9c9c9c', 7.5)}`;
+  for (const sd of CAMPUS_SYSTEMS) for (const e of (sd.city ? [CITY_EDGE, ...CAMPUS_EDGES] : CAMPUS_EDGES))
+    h += svgLine(sd.sensor(e), sd.kind, offsetPath(e.path, sd.off).map(p => [SX(p[0]), SY(p[1])]), 1.2);
+  h += svgLine('G1', 'geo', [[SX(52), SY(46)], [SX(34), SY(46)]], 1.2);
+  for (const [bx, bz] of GEO_HOLES) h += `<circle data-sys="geo" cx="${SX(bx)}" cy="${SY(bz)}" r="1.6" fill="${KIND.geo.color}"/>`;
+  for (const s of sensors.filter(s => s.mode === 'campus'))
+    h += svgNode(s.id, SX(s.pos3[0]), SY(s.pos3[2]), false, s.sys === 'fv' ? 4.5 : 3.5, 7);
+  return h;
+}
+function buildingSchematic() {
+  let h = '';
+  const boxT = (x, y, w, t1, t2) => `<rect x="${x}" y="${y}" width="${w}" height="22" rx="2" fill="#2a2c31" stroke="#4a4e57"/>` + svgTxt(x + w / 2, y + (t2 ? 9 : 14), t1, 'middle', '#efefef') + (t2 ? svgTxt(x + w / 2, y + 18, t2, 'middle') : '');
+  // kallvatten: in, mätare, vattenfelsbrytare, fördelning
+  h += svgTxt(6, 18, 'KV in') + svgLine('B1', 'kv', [[6, 24], [62, 24]]);
+  h += `<rect x="24" y="17" width="16" height="14" rx="2" fill="#2d6cb3" stroke="#9cc3f0"/>` + svgTxt(32, 42, 'Mätare', 'middle', '#9c9c9c', 7);
+  h += `<path d="M62 17 L78 31 L78 17 L62 31 Z" fill="#3f7fd6" stroke="#9cc3f0"/>` + svgTxt(70, 42, 'Vattenfels-', 'middle', '#9c9c9c', 7) + svgTxt(70, 50, 'brytare (motor)', 'middle', '#9c9c9c', 7);
+  h += svgLine('B2', 'kv', [[78, 24], [374, 24]]);
+  h += svgLine('B2', 'kv', [[110, 24], [110, 58]]) + boxT(86, 58, 48, 'Tvättmaskin');
+  h += svgLine('B2', 'kv', [[168, 24], [168, 100]]);
+  h += svgLine('B3', 'kv', [[244, 24], [244, 58]]) + boxT(226, 58, 44, 'Kök', 'disk');
+  h += svgLine('B4', 'kv', [[304, 24], [304, 58]]) + boxT(286, 58, 44, 'Badrum', 'övervåning');
+  h += svgLine('B5', 'kv', [[374, 24], [374, 58]]) + boxT(354, 58, 40, 'Utekran');
+  // varmvatten från beredaren
+  h += svgLine('B3', 'vv', [[200, 100], [200, 90], [256, 90], [256, 80]]) + svgLine('B4', 'vv', [[256, 90], [316, 90], [316, 80]]);
+  h += `<rect x="140" y="100" width="70" height="40" rx="3" fill="#3a3f46" stroke="#d8dde3"/>` + svgTxt(175, 117, 'Bergvärmepump', 'middle', '#efefef') + svgTxt(175, 129, 'med beredare', 'middle');
+  // bergvärme
+  h += svgLine('B8', 'geo', [[140, 110], [52, 110], [52, 186], [66, 186], [66, 130], [140, 130]]) + svgTxt(59, 200, 'Borrhål', 'middle');
+  // värme
+  h += svgLine('B6', 'fvs', [[150, 140], [150, 166], [300, 166]]) + svgLine('B6', 'fvr', [[300, 174], [160, 174], [160, 140]]) + boxT(300, 159, 60, 'Radiatorer');
+  h += svgLine('B7', 'fvs', [[150, 166], [150, 190], [300, 190]]) + svgLine('B7', 'fvr', [[300, 198], [160, 198], [160, 174]]) + boxT(300, 184, 60, 'Golvvärme bad');
+  // spill och dag
+  h += boxT(100, 212, 92, 'WC, dusch, disk', 'golvbrunn') + svgLine('B9', 'spill', [[192, 223], [394, 223]]) + svgTxt(394, 218, 'Spillvatten ut', 'end');
+  h += boxT(100, 238, 92, 'Tak, stuprör', 'dränering') + svgLine('B10', 'dag', [[192, 249], [394, 249]]) + svgTxt(394, 244, 'Dagvatten ut', 'end');
+  h += svgNode('B1', 48, 24) + svgNode('B2', 110, 40, true) + svgNode('B3', 244, 44, true) + svgNode('B4', 304, 44, true) + svgNode('B5', 374, 44, true)
+     + svgNode('B6', 230, 166) + svgNode('B7', 230, 190) + svgNode('B8', 52, 150, true)
+     + svgNode('B9', 290, 223) + svgNode('B10', 240, 249) + svgNode('B11', 300, 249);
+  h += svgTxt(394, 8, 'Principschema, typisk villa (illustrativ)', 'end', '#6f7378', 7.5);
+  return h;
+}
+function buildSchematic() {
+  svg.setAttribute('viewBox', mode === 'campus' ? '0 0 340 210' : '0 0 400 262');
+  svg.innerHTML = mode === 'campus' ? campusSchematic() : buildingSchematic();
+  svg.querySelectorAll('.node').forEach(g => g.addEventListener('click', () => g.dataset.enter ? setMode(g.dataset.enter) : select(g.dataset.id)));
+  document.getElementById('schemTitle').textContent = mode === 'campus' ? 'Schema över ledningsstråken' : 'Principschema, villa';
+  applyVisibility();
+}
+
+/* =================== Lager (tänd/släck system) =================== */
+function renderLegend() {
+  const list = MODE_SYS[mode];
+  let h = `<div class="head">Ledningssystem (klicka för att visa/dölja)</div>`;
+  for (const k of list) h += `<label class="${hidden.has(k) ? 'off' : ''}"><input type="checkbox" data-sys="${k}" ${hidden.has(k) ? '' : 'checked'}>
+    <span class="sws">${SYS_KINDS[k].map(kk => `<span class="sw" style="background:${KIND[kk].color}"></span>`).join('')}</span>${SYS[k].label}</label>`;
+  h += `<div class="row"><span class="sw" style="background:${ALARM_COLOR};width:30px"></span>Ledning med larm (pulserar)</div>`;
+  if (mode === 'building') h += `<div class="disclaimer">Typisk svensk villa med bergvärme. Inte ett verkligt hus.</div>`;
+  else h += `<div class="disclaimer">Ledningarna ligger i gemensamma stråk på olika djup. Brunnar och brandposter når upp till markytan.</div>`;
+  const el = document.getElementById('legend'); el.innerHTML = h;
+  el.querySelectorAll('input').forEach(i => i.onchange = () => {
+    i.checked ? hidden.delete(i.dataset.sys) : hidden.add(i.dataset.sys);
+    renderLegend(); applyVisibility(); updateUI();
+  });
+}
+function applyVisibility() {
+  for (const v of Object.values(VIEWS)) for (const { sys, obj } of v.sysObjs) obj.visible = !hidden.has(sys);
+  svg.querySelectorAll('[data-k]').forEach(el => el.style.display = hidden.has(KIND[el.dataset.k].sys) ? 'none' : '');
+  svg.querySelectorAll('[data-sys]').forEach(el => el.style.display = hidden.has(el.dataset.sys) ? 'none' : '');
+}
+
+/* =================== Diagram =================== */
+function lineChart(id, values, times, { min, max, unit, digits = 1, color = '#338ced', threshold }) {
+  const box = document.getElementById(id), el = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const W = el.clientWidth || 360, H = 84, P = { l: 30, r: 6, t: 6, b: 14 };
+  el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  if (values.length) {
+    const lo = Math.min(min ?? Infinity, ...values), hi = Math.max(max ?? -Infinity, ...values);
+    min = lo; max = hi === lo ? lo + 1 : hi;
+  } else { min = min ?? 0; max = max ?? 1; }
+  const x = i => P.l + (i / (HIST - 1)) * (W - P.l - P.r);
+  const y = v => P.t + (1 - (v - min) / (max - min)) * (H - P.t - P.b);
+  const off = HIST - values.length;
+  let g = '';
+  for (const v of [min, (min + max) / 2, max]) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="#2e2f31"/>
+    <text x="${P.l - 4}" y="${y(v) + 3}" fill="#9c9c9c" font-size="9" text-anchor="end">${v.toFixed(0)}</text>`;
+  if (threshold !== undefined && threshold > min && threshold < max)
+    g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(threshold)}" y2="${y(threshold)}" stroke="#f18a59" stroke-dasharray="3 3"/>
+      <text x="${W - P.r}" y="${y(threshold) - 3}" fill="#9c9c9c" font-size="9" text-anchor="end">larmgräns</text>`;
+  g += `<text x="${P.l}" y="${H - 2}" fill="#9c9c9c" font-size="9">−60 s</text><text x="${W - P.r}" y="${H - 2}" fill="#9c9c9c" font-size="9" text-anchor="end">nu</text>`;
+  if (values.length > 1) {
+    const d = values.map((v, i) => `${i ? 'L' : 'M'}${x(i + off).toFixed(1)},${y(v).toFixed(1)}`).join('');
+    g += `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const li = values.length - 1;
+    g += `<circle cx="${x(li + off)}" cy="${y(values[li])}" r="3.5" fill="${color}" stroke="#222324" stroke-width="2"/>`;
+  }
+  const hx = box._hoverX;
+  if (hx !== undefined && values.length) {
+    const i = Math.max(0, Math.min(values.length - 1, Math.round((hx - P.l) / (W - P.l - P.r) * (HIST - 1)) - off));
+    const cx = x(i + off), cy = y(values[i]);
+    g += `<line x1="${cx}" x2="${cx}" y1="${P.t}" y2="${H - P.b}" stroke="#9c9c9c" stroke-width="1"/>
+      <circle cx="${cx}" cy="${cy}" r="4" fill="${color}" stroke="#222324" stroke-width="2"/>`;
+    const ago = ((Date.now() - times[i]) / 1000).toFixed(0);
+    tip.style.display = 'block'; tip.style.left = (cx / W * 100) + '%'; tip.style.top = (cy + 18) + 'px';
+    tip.innerHTML = `<b>${values[i].toFixed(digits)} ${unit}</b> · för ${ago} s sedan`;
+  } else tip.style.display = 'none';
+  g += `<rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/>`;
+  el.innerHTML = g;
+  box.querySelector('.cv').textContent = values.length ? `${values[values.length - 1].toFixed(digits)} ${unit}` : '';
+  if (!box._bound) {
+    box._bound = true;
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); box._hoverX = (e.clientX - r.left) * (W / r.width); renderDetail(); });
+    el.addEventListener('mouseleave', () => { box._hoverX = undefined; renderDetail(); });
+  }
+}
+
+/* =================== UI =================== */
+const modeSensors = () => sensors.filter(s => s.mode === mode);
+function statusHTML(st) { return `<span class="status"><i style="background:${st.color}">${st.icon}</i>${st.label}</span>`; }
+function select(id) {
+  const s = sensorById[id]; if (!s) return;
+  if (s.mode !== mode) setMode(s.mode);
+  if (hidden.has(s.sys)) { hidden.delete(s.sys); renderLegend(); applyVisibility(); }
+  selected[mode] = id; updateUI();
+  const p = s.pos3; flyTo({ pos: [p[0] - 7, p[1] + 4.5, p[2] + 8], target: p });
+}
+function setMode(m, instant = false) {
+  if (m === mode && !instant) return;
+  for (const el of VIEWS[mode].labels) el.style.display = 'none';
+  mode = m;
+  schematicView = false;
+  document.getElementById('btnView').textContent = m === 'campus' ? 'Schematisk vy' : 'Genomskärning';
+  document.getElementById('btnView').classList.remove('active');
+  document.getElementById('mCampus').classList.toggle('on', m === 'campus');
+  document.getElementById('mBuilding').classList.toggle('on', m === 'building');
+  document.getElementById('title').textContent = m === 'campus' ? 'Ledningsnät · LTH-campus' : 'Villa · vatten och värme';
+  document.getElementById('subtitle').textContent = m === 'campus'
+    ? 'Fjärrvärme, fjärrkyla, VA, sprinkler och geoenergi (illustrativ layout)'
+    : 'Alla vattenförande system i en typisk svensk villa (illustrativ)';
+  controls.maxDistance = 70; controls.minDistance = 2;
+  if (!instant) camera.position.set(...(m === 'campus' ? [40, 60, 70] : [-30, 20, 30]));
+  flyTo(VIEWS[m].home, instant);
+  if (liveConnected) resetSensor(sensorById[liveIdFor(m)]);
+  setLiveChip();
+  renderLegend();
+  buildSchematic();
+  updateUI();
+}
+document.getElementById('mCampus').onclick = () => setMode('campus');
+document.getElementById('mBuilding').onclick = () => setMode('building');
+document.getElementById('homeBtn').onclick = () => flyTo(VIEWS[mode].home);
+document.getElementById('btnView').onclick = () => {
+  schematicView = !schematicView;
+  document.getElementById('btnView').classList.toggle('active', schematicView);
+  document.getElementById('btnView').textContent = schematicView ? '3D-vy' : (mode === 'campus' ? 'Schematisk vy' : 'Genomskärning');
+  flyTo(schematicView ? VIEWS[mode].top : VIEWS[mode].home);
+};
+
+function renderDetail() {
+  const s = sensorById[selected[mode]], st = statusOf(s.risk);
+  document.getElementById('dName').textContent = `${s.id} · ${s.name}`;
+  document.getElementById('dSys').innerHTML = `<span class="sws">${SYS_KINDS[s.sys].map(k => `<span style="display:inline-block;width:14px;height:4px;border-radius:2px;background:${KIND[k].color}"></span>`).join(' ')}</span>${SYS[s.sys].label}`;
+  const liveTxt = s.id === liveIdFor(mode) ? (liveConnected ? ' Live-data från Atech-kortet.' : ' Kopplad till Atech-kortet, simulerar tills kortet är anslutet.') : ' Simulerad sensornod (samma hårdvara som live-noden).';
+  document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
+  document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'lär sig…' : `${s.risk.toFixed(0)} %`;
+  renderTech(s);
+  document.getElementById('dStatus').innerHTML = statusHTML(st);
+  const vb = document.getElementById('btnValve'), pol = valvePolicy(s), state = `<b>${s.valveClosed ? 'stängd' : 'öppen'}</b>`;
+  document.getElementById('dValve').innerHTML =
+    pol === 'auto' ? `Vattenfelsbrytare (motorventil efter mätaren): ${state}`
+    : pol === 'confirm' ? `Sektioneringsventil i marknätet: ${state}${s.proposedAt && !s.valveClosed ? ' · <b style="color:#f18a59">avstängning föreslagen</b>' : ''}`
+    : s.sys === 'sp' ? 'Sprinkler stängs aldrig av systemet (brandskydd): larm till drift'
+    : s.sys === 'geo' ? 'Köldbärarkrets: larm till ägaren, värmepumpen löser ut på lågt tryck' : s.sys === 'fv' ? 'Värmesystemet: larm till ägaren, påfyllning stängs' : 'Självfallsledning, ingen ventil: larm till ägaren';
+  vb.disabled = pol === 'alarm';
+  vb.textContent = s.valveClosed ? 'Öppna ventil' : pol === 'confirm' ? (s.proposedAt ? 'Bekräfta avstängning' : 'Stäng ventil (drift)') : 'Stäng ventil';
+  const h = s.hist;
+  lineChart('cRisk', h.risk, h.t, { min: 0, max: 100, unit: '%', digits: 0, threshold: 60 });
+  lineChart('cNoise', h.noise, h.t, { unit: 'dB' });
+  lineChart('cHum', h.hum, h.t, { unit: '%' });
+  lineChart('cTemp', h.temp, h.t, { unit: '°C' });
+}
+
+function updateUI() {
+  const list = modeSensors(), view = VIEWS[mode];
+  document.getElementById('kOnline').innerHTML = `${list.length}<small>/ ${list.length}</small>`;
+  document.getElementById('kAlarms').textContent = list.filter(s => s.risk >= 60).length;
+  if (mode === 'campus') {
+    document.getElementById('kTempLabel').textContent = 'Fjärrvärme fram, medel';
+    document.getElementById('kTemp').innerHTML = `${mean(list.filter(s => s.sys === 'fv' && !(s.live && liveConnected)).map(s => s.cur.temp ?? 0)).toFixed(1)}<small>°C</small>`;
+  } else {
+    document.getElementById('kTempLabel').textContent = 'Värme framledning (B6)';
+    document.getElementById('kTemp').innerHTML = `${(sensorById.B6.cur.temp ?? 0).toFixed(1)}<small>°C</small>`;
+  }
+  document.getElementById('kRisk').innerHTML = `${Math.max(...list.map(s => s.risk)).toFixed(0)}<small>%</small>`;
+  document.getElementById('tblTitle').textContent = mode === 'campus' ? `Sensorer på campus (${list.length})` : `Sensorer i villan (${list.length})`;
+  document.getElementById('tbl').innerHTML = list.map(s => {
+    const st = statusOf(s.risk);
+    return `<tr data-id="${s.id}" class="${s.id === selected[mode] ? 'sel' : ''}" title="${SYS[s.sys].label}: ${s.name}"><td><span class="sw" style="background:${SYS_COLOR(s.sys)}"></span>${s.id}${s.live ? ' ●' : ''}</td><td>${statusHTML(st)}</td>
+      <td class="num">${(s.cur.temp ?? 0).toFixed(1)}</td><td class="num">${(s.cur.noise ?? 0).toFixed(0)}</td>
+      <td class="num">${(s.cur.hum ?? 0).toFixed(0)}</td><td class="num">${s.risk.toFixed(0)}</td></tr>`;
+  }).join('');
+  document.querySelectorAll('#tbl tr').forEach(tr => tr.onclick = () => select(tr.dataset.id));
+
+  for (const s of list) {
+    const st = statusOf(s.risk), o = view.sensorObjs[s.id];
+    for (const m of [o.body.material, o.beacon.material]) { m.color.set(st.color); m.emissive.set(st.color); }
+    o.label.innerHTML = `<span class="st" style="background:${st.color}"></span>${s.id}${s.live ? ' · Atech live' : ''} · ${s.risk.toFixed(0)} %`;
+  }
+  const selSys = sensorById[selected[mode]].sys, showAll = document.body.dataset.roll === 'vvs';
+  for (const el of view.labels) if (el.classList.contains('comp') && el.dataset.sys) el.classList.toggle('dim', !showAll && el.dataset.sys !== selSys);
+  const anyAlarm = list.some(s => s.risk >= 60 && !s.valveClosed);
+  for (const p of view.pipes) {
+    const alarm = sensorById[p.to].risk >= 60;
+    p.mesh.material.opacity = anyAlarm && !alarm ? 0.18 : 0.92;
+    const c = alarm ? ALARM_COLOR : KIND[p.kind].color;
+    p.mesh.material.color.set(c); p.mesh.material.emissive.set(c);
+    if (!alarm) p.mesh.material.emissiveIntensity = 0.25;
+  }
+  svg.querySelectorAll('.node[data-id]').forEach(g => {
+    const c = g.querySelector('circle'), base = +(c.dataset.r ?? (c.dataset.r = c.getAttribute('r')));
+    c.setAttribute('fill', statusOf(sensorById[g.dataset.id].risk).color);
+    c.setAttribute('r', g.dataset.id === selected[mode] ? base + 2 : base);
+  });
+  svg.querySelectorAll('polyline').forEach(pl => {
+    pl.setAttribute('stroke', sensorById[pl.dataset.to].risk >= 60 ? ALARM_COLOR : KIND[pl.dataset.k].color);
+  });
+  renderSave();
+  renderNight();
+  renderHero();
+  const sel = sensorById[selected[mode]];
+  document.getElementById('btnLeak').textContent = sel.leakTarget ? `Stoppa läcka (${sel.id})` : `Simulera läcka (${sel.id})`;
+  renderDetail();
+}
+
+const alertsEl = document.getElementById('alerts');
+function logNote(s, text, color, icon) {
+  if (alertsEl.querySelector('.empty')) alertsEl.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'alert';
+  d.innerHTML = `<span class="status"><i style="background:${color}">${icon}</i>${text}</span><span>${s.id} · ${s.name}</span><time>${new Date().toLocaleTimeString('sv-SE')}</time>`;
+  if (sensorById[s.id]) d.onclick = () => select(s.id);
+  alertsEl.prepend(d);
+}
+const A = id => +document.getElementById(id).value || 0;
+const $ = id => document.getElementById(id);
+const hhmm = t => new Date(t).toLocaleTimeString('sv-SE');
+function causeText(s) {
+  const n = (s.zN ?? 0) > 3, h = (s.zH ?? 0) > 3;
+  const why = n && h ? 'ljud och fukt samtidigt: aktivt läckage' : n ? 'ljud utan fukt: läckage i vägg eller under golv, eller tryckfall'
+    : h ? 'fukt utan ljud: droppläckage eller kondens' : 'svag avvikelse, bevakas';
+  return { cause: s.cause, why };
+}
+function renderTech(s) {
+  const bar = (k, z, c) => `<div class="zbar"><span>${k}</span><div class="tr"><i style="width:${Math.min(100, (z ?? 0) / 8 * 100)}%;background:${(z ?? 0) > 3 ? '#f18a59' : c}"></i></div><em>${fmtNum(z ?? 0, 1)} σ</em></div>`;
+  let h = `<div class="tech"><div><span>Rör</span><b>${s.pipe}</b></div><div><span>Komponent</span><b>${s.part}</b></div>
+    <div><span>Uppskattat läckflöde</span><b>${fmtNum(s.estFlow * 60, 1)} l/min</b></div><div><span>Ventil</span><b>${VALVE_SYS.has(s.sys) ? 'Vattenfelsbrytare efter VM' : 'Ingen, larm'}</b></div></div>`;
+  h += `<div class="note" style="margin-bottom:2px">Avvikelse från sensorns egen baslinje (σ = normalt brus, larm vid 3)</div><div class="zbars">${bar('Ljud', s.zN, '#338ced')}${bar('Fukt', s.zH, '#338ced')}${bar('Temp.fall', s.zT, '#338ced')}${bar('Vibration', s.zV, '#338ced')}</div>`;
+  if (s.risk >= 30) { const c = causeText(s); h += `<div class="cause">Sannolik orsak: <b>${c.cause}</b><br><span class="note">Signalbild: ${c.why}.</span></div>`; }
+  $('dTech').innerHTML = h;
+}
+function toast(title, body) {
+  const t = $('toast');
+  t.innerHTML = `<div class="app"><span>💧 LÄCKAGEVAKT</span><span>nu</span></div><b>${title}</b><div>${body}</div>`;
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 9000);
+}
+function renderHero() {
+  const list = modeSensors(), el = $('hero'), body = $('heroBody'), acts = $('heroActs');
+  const n = Math.min(CALIB, list[0].hist.noise.length);
+  const inc = sensorById[lastIncidentId], active = inc && inc.leakStartAt && !inc.acked ? inc : null;
+  const vvs = document.body.dataset.roll === 'vvs';
+  let cls, h, a = '';
+  if (n < CALIB) {
+    cls = 'learn'; h = `<div class="hk">Startar</div><div class="ht">Lär sig ditt hus</div><div class="bar"><i style="width:${n / CALIB * 100}%"></i></div>
+      <div class="hs">Varje sensor lär sig sitt normala ljud och sin normala fukt (${Math.round(n / 2)} av ${CALIB / 2} s).</div>`;
+  } else if (!active) {
+    const watch = list.filter(s => s.risk >= 30);
+    cls = 'ok'; h = `<div class="hk">Status</div><div class="ht">✓ Allt ser bra ut</div><div class="hs">${list.length} sensorer bevakar vatten, värme och avlopp. ${watch.length ? `Bevakar ${watch.map(s => s.room).join(', ')}.` : 'Ingen läcka.'}</div>`;
+  } else {
+    const s = active, closed = !!s.closedAt, room = s.room;
+    cls = closed ? 'stopped' : 'alarm';
+    const title = closed ? `Läcka ${room}. Vattnet är avstängt.` : s.risk >= 60 ? `Läcka ${room}` : `Misstänkt läcka ${room}`;
+    const sub = closed ? `Vattenfelsbrytaren stängde kl ${hhmm(s.closedAt)}${s.closedBy === 'auto' ? ', automatiskt' : ''}.`
+      : VALVE_SYS.has(s.sys) ? (s.risk >= 80 ? 'Väntar på att ljud och fukt ska vara överens, sedan stängs vattnet.' : 'AI:n analyserar ljud och fukt.') : 'Det här systemet har ingen avstängning. Åtgärda snarast.';
+    h = `<div class="hk">${closed ? 'Under kontroll' : 'Larm'} · ${s.id}</div><div class="ht">${title}</div><div class="hs">${sub}</div>
+      <div class="facts"><div><span>Upptäckt efter</span><b>${s.detectedAt ? fmtNum((s.detectedAt - s.leakStartAt) / 1000, 0) + ' s' : '…'}</b></div>
+      <div><span>Läckte ut</span><b>${fmtL(s.lostL)} l</b></div><div><span>Flöde</span><b>${fmtNum(s.estPeak * 60, 1)} l/min</b></div></div>`;
+    const steps = vvs
+      ? [`Kontrollera ${s.part.toLowerCase()}.`, `Sannolik orsak: ${s.cause.toLowerCase()}.`, 'Åtgärda och tryckprova, kontrollera fukt i omgivande konstruktion.', 'Öppna ventilen och kvittera larmet.']
+      : (closed ? ['Torka upp vattnet och lägg ut en handduk.', 'Öppna inte vattnet igen innan läckan är lagad.', 'Ring en VVS-firma.', 'Spara händelserapporten till försäkringsbolaget.']
+                : ['Gå till platsen och titta efter vatten.', VALVE_SYS.has(s.sys) ? 'Vattnet stängs automatiskt om läckan bekräftas.' : 'Ring en VVS-firma.', 'Torka upp och flytta saker som kan ta skada.']);
+    h += `<ol>${steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
+    a = `<button data-act="report">Händelserapport</button>${vvs ? '' : '<button data-act="call">Ring VVS-firma</button>'}<button data-act="ack">Kvittera</button>`;
+  }
+  el.className = 'card hero ' + cls;
+  body.innerHTML = h;
+  if (acts._a !== a) { acts._a = a; acts.innerHTML = a; }
+  // notiser
+  if (active && active.risk >= 60 && active._toastC !== active.leakStartAt) { active._toastC = active.leakStartAt; toast(`Läcka ${active.room}`, VALVE_SYS.has(active.sys) ? 'Vi bekräftar med en andra sensor och stänger vattnet automatiskt.' : 'Ring en VVS-firma. Systemet kan inte stängas automatiskt.'); }
+  if (active && active.closedAt && active._toastV !== active.closedAt) { active._toastV = active.closedAt; toast('Vattnet är avstängt', `Läckan ${active.room} stoppades efter ${fmtNum((active.closedAt - active.leakStartAt) / 1000, 0)} s. Ca ${fmtL(active.lostL)} liter läckte ut.`); }
+}
+$('heroActs').addEventListener('click', e => {
+  const act = e.target.dataset?.act, s = sensorById[lastIncidentId]; if (!act || !s) return;
+  if (act === 'ack') { s.acked = true; logNote(s, 'Larm kvitterat', '#9c9c9c', '✓'); }
+  if (act === 'call') { logNote(s, 'VVS-firma kontaktad (demo)', '#338ced', '☎'); toast('VVS-jour kontaktad', 'Rörjouren har fått plats, sensordata och sannolik orsak.'); }
+  if (act === 'report') printReport(s);
+  updateUI();
+});
+function printReport(s) {
+  const P = A('aP'), row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`, t = x => x ? new Date(x).toLocaleString('sv-SE') : '–';
+  const c = causeText(s);
+  $('report').innerHTML = `<h1>Händelserapport: vattenläcka</h1><div class="small">Läckagevakt · villa (demo) · skapad ${new Date().toLocaleString('sv-SE')}</div>
+  <table>${row('Plats', `${s.name} (${s.id})`)}${row('System', SYS[s.sys].label)}${row('Rör / komponent', `${s.pipe} · ${s.part}`)}
+  ${row('Läckan började', t(s.leakStartAt))}${row('Upptäckt', t(s.detectedAt))}${row('Vattnet avstängt', s.closedAt ? `${t(s.closedAt)} (${s.closedBy === 'auto' ? 'automatiskt' : 'manuellt'})` : 'nej')}
+  ${row('Uppskattat läckflöde', `${fmtNum(s.estPeak * 60, 1)} l/min`)}${row('Läckt vatten', `ca ${fmtL(s.lostL)} liter`)}
+  ${row('Utan sensorer (' + A('aD') + ' dygn)', `ca ${fmtL(s.estPeak * A('aD') * 86400)} liter, ca ${fmtNum(s.estPeak * A('aD') * 86400 / 1000 * P, 0)} kr i vatten`)}
+  ${row('Sensorvärden vid larm', `ljud ${fmtNum(s.cur.noise ?? 0, 0)} dB, fukt ${fmtNum(s.cur.hum ?? 0, 0)} %, temp ${fmtNum(s.cur.temp ?? 0, 1)} °C`)}
+  ${row('Avvikelse (σ)', `ljud ${fmtNum(s.zN ?? 0, 1)}, fukt ${fmtNum(s.zH ?? 0, 1)}, temperaturfall ${fmtNum(s.zT ?? 0, 1)}`)}
+  ${row('Sannolik orsak', `${c.cause} (${c.why})`)}</table>
+  <div class="small">Underlag till försäkringsbolag och VVS-firma. Flöde och orsak är AI-uppskattningar från sensordata, inte uppmätta.</div>`;
+  window.print();
+}
+function renderSave() {
+  const B = A('aB'), L = A('aL'), F = A('aF'), D = A('aD'), H = A('aH');
+  const saved = Math.max(0, B * L * F * (D * 86400 - H * 3600));
+  document.getElementById('saveYear').textContent = `≈ ${fmtL(saved)} liter per år`;
+  const kr = saved / 1000 * A('aP');
+  document.getElementById('saveFormula').textContent = `${B} ${B === 1 ? 'villa' : 'villor'} × ${fmtNum(L, 1)} läckor × ${fmtNum(F, 2)} l/s × (${D} dygn − ${fmtNum(H, 1)} h). Motsvarar ca ${fmtNum(kr, 0)} kr i vatten och avlopp, utan vattenskadan. Antaganden, inte uppmätt.`;
+  const s = sensorById[lastIncidentId], el = document.getElementById('incident');
+  if (!s || !s.leakStartAt) return;
+  const sec = t => t ? `${fmtNum((t - s.leakStartAt) / 1000, 0)} s` : 'analyserar…';
+  const row = (k, v, cls = '') => `<div class="row ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  let h = `<div><b>${s.id} · ${s.name}</b></div>`;
+  h += row('AI-uppskattat läckflöde', `${fmtNum(s.estPeak, 2)} l/s`);
+  h += row('Upptäckt efter', sec(s.detectedAt));
+  const pol = valvePolicy(s);
+  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}${s.closedBy === 'auto' ? ' (automatiskt)' : ' (av drift)'}`
+    : pol === 'confirm' ? (s.proposedAt ? 'föreslagen, väntar på drift' : 'öppen')
+    : pol === 'auto' ? (s.critAt && !(s.zN > 3 && s.zH > 3) ? 'öppen, väntar på andra signal' : 'öppen')
+    : 'ingen avstängning, larm till ägaren');
+  if (WATER_SYS.has(s.sys)) {
+    const without = s.estPeak * D * 86400;
+    h += row('Förlorat vatten', `${fmtL(s.lostL)} liter`);
+    h += row(`Utan sensorer (${D} dygn)`, `≈ ${fmtL(without)} liter`);
+    h += row(s.closedAt ? 'Sparat' : 'Sparas om den stängs nu', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
+  } else h += row('Påverkan', s.sys === 'geo' ? 'köldbärare i mark' : 'fukt- och miljöskada');
+  el.innerHTML = h;
+}
+function renderNight() {
+  const mt = METERS[mode];
+  document.getElementById('nTitle').textContent = `${mt.name} (m³/h)`;
+  document.getElementById('btnHidden').textContent = mt.hidden ? 'Laga dold läcka' : 'Simulera dold läcka';
+  flowChart('cFlow', mt.pts, mt.baseline);
+  const r = mt.last, el = document.getElementById('nResult');
+  if (!r) el.innerHTML = 'Väntar på första natten (02–04)…';
+  else if (r.learning) el.innerHTML = `Första natten: lär sig normalt nattflöde (<b>${fmtNum(r.mnf, 2)} m³/h</b>).`;
+  else if (r.leak) el.innerHTML = `<span class="status"><i style="background:#f18a59">▲</i>Förhöjt nattflöde</span> <b>${fmtNum(r.mnf, 2)} m³/h</b>, normalt ${fmtNum(r.base, 2)}. Överskottet motsvarar <b>≈ ${fmtL(r.excess * 24000)} liter per dygn</b> som rinner bort.`;
+  else el.innerHTML = `<span class="status"><i style="background:#0aac23">✓</i>Nattflöde normalt</span> <b>${fmtNum(r.mnf, 2)} m³/h</b> (baslinje ${fmtNum(r.base, 2)}).`;
+}
+function flowChart(id, pts, baseline) {
+  const box = document.getElementById(id), el = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const W = el.clientWidth || 360, H = 84, P = { l: 30, r: 6, t: 6, b: 14 }, N = 48;
+  el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const vals = pts.map(p => p.v), max = Math.max(1e-3, ...vals, baseline ?? 0) * 1.1;
+  const step = (W - P.l - P.r) / (N - 1), off = N - pts.length;
+  const x = i => P.l + (i + off) * step, y = v => P.t + (1 - v / max) * (H - P.t - P.b);
+  let g = '';
+  pts.forEach((p, i) => { if (p.h >= 2 && p.h < 4) g += `<rect x="${x(i) - step / 2}" y="${P.t}" width="${step}" height="${H - P.t - P.b}" fill="#24303f"/>`; });
+  for (const v of [0, max / 2, max]) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="#2e2f31"/><text x="${P.l - 4}" y="${y(v) + 3}" fill="#9c9c9c" font-size="9" text-anchor="end">${fmtNum(v, v < 2 && v > 0 ? 1 : 0)}</text>`;
+  if (baseline !== null && baseline !== undefined) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="#9c9c9c" stroke-dasharray="3 3"/><text x="${W - P.r}" y="${y(baseline) - 3}" fill="#9c9c9c" font-size="9" text-anchor="end">normalt nattflöde</text>`;
+  pts.forEach((p, i) => { if (p.h % 6 === 0) g += `<text x="${x(i)}" y="${H - 2}" fill="#9c9c9c" font-size="9" text-anchor="middle">${String(p.h).padStart(2, '0')}:00</text>`; });
+  if (pts.length > 1) g += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round"/>`;
+  if (box._hoverX !== undefined && pts.length) {
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round((box._hoverX - P.l) / step) - off)), p = pts[i];
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${P.t}" y2="${H - P.b}" stroke="#9c9c9c"/><circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="#338ced" stroke="#222324" stroke-width="2"/>`;
+    const hh = Math.floor(p.h), mm = p.h % 1 ? '30' : '00';
+    tip.style.display = 'block'; tip.style.left = (x(i) / W * 100) + '%'; tip.style.top = (y(p.v) + 18) + 'px';
+    tip.innerHTML = `<b>${fmtNum(p.v, 2)} m³/h</b> · kl ${String(hh).padStart(2, '0')}:${mm}`;
+  } else tip.style.display = 'none';
+  g += `<rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/>`;
+  el.innerHTML = g;
+  box.querySelector('.cv').textContent = pts.length ? `${fmtNum(pts[pts.length - 1].v, 2)} m³/h` : '';
+  if (!box._bound) {
+    box._bound = true;
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); box._hoverX = (e.clientX - r.left) * (W / r.width); renderNight(); });
+    el.addEventListener('mouseleave', () => { box._hoverX = undefined; renderNight(); });
+  }
+}
+function logAlert(s, st) {
+  if (alertsEl.querySelector('.empty')) alertsEl.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'alert';
+  d.innerHTML = `${statusHTML(st)}<span>${s.id} · ${s.name}<br><span class="note">${SYS[s.sys].label}</span></span><time>${new Date().toLocaleTimeString('sv-SE')}</time>`;
+  d.onclick = () => select(s.id);
+  alertsEl.prepend(d);
+}
+
+document.getElementById('btnLeak').onclick = () => { const s = sensorById[selected[mode]]; s.leakTarget > 0 ? (s.leakTarget = 0) : startLeak(s); updateUI(); };
+document.getElementById('btnReset').onclick = () => {
+  sensors.forEach(resetSensor); lastIncidentId = null;
+  for (const mt of Object.values(METERS)) Object.assign(mt, { pts: [], baseline: null, last: null, hour: 12, hidden: false });
+  alertsEl.innerHTML = '<div class="empty">Inga larm.</div>';
+  document.getElementById('incident').innerHTML = '<span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span>';
+  updateLocMarkers(); updateUI();
+};
+document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, valvePolicy(s) === 'confirm' ? 'confirmed' : 'manual'); updateUI(); };
+document.getElementById('btnHidden').onclick = () => { METERS[mode].hidden = !METERS[mode].hidden; updateUI(); };
+document.getElementById('autoShut').onchange = e => { autoShut = e.target.checked; };
+document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
+document.getElementById('btnConnect').onclick = connectSerial;
+
+/* =================== Roll och demo =================== */
+function setRoll(r) {
+  document.body.dataset.roll = r; try { localStorage.setItem('villaRoll', r); } catch {}
+  document.querySelectorAll('#roleSeg button').forEach(b => b.classList.toggle('on', b.dataset.roll === r));
+  updateUI();
+}
+document.querySelectorAll('#roleSeg button').forEach(b => b.onclick = () => setRoll(b.dataset.roll));
+let demoTimers = [];
+function caption(t) { const c = $('caption'); c.style.display = t ? 'block' : 'none'; c.textContent = t; }
+function runDemo() {
+  demoTimers.forEach(clearTimeout); demoTimers = [];
+  $('btnReset').onclick(); select('B3'); flyTo(VIEWS[mode].home);
+  const B3 = sensorById.B3;
+  const script = [
+    [0, 'Läckagevakten lär sig hur huset normalt låter och hur fuktigt det är vid varje rör.'],
+    [16000, 'Natt. Slangen till diskmaskinen börjar läcka under diskbänken.', () => { startLeak(B3); select('B3'); }],
+    [20000, 'Mikrofonen hör läckan, fuktsensorn känner vattnet. Två oberoende signaler är överens.'],
+    [26000, 'Vattenfelsbrytaren stänger vattnet automatiskt och ägaren får en notis.'],
+    [34000, 'Några liter i stället för en vattenskada. Rapporten är klar för försäkringsbolaget.', () => flyTo(VIEWS[mode].home)],
+    [44000, ''],
+  ];
+  for (const [t, text, fn] of script) demoTimers.push(setTimeout(() => { caption(text); fn?.(); updateUI(); }, t));
+}
+$('btnDemo').onclick = runDemo;
+
+/* =================== Start =================== */
+// Demo-genvägar: #leak=B3 startar en läcka på B3 efter kalibreringen, #hidden en dold läcka
+const hv = location.hash.match(/view=(campus|building)/), hl = location.hash.match(/leak=([A-Z]+\d+)/);
+if (/hidden/.test(location.hash)) setTimeout(() => { METERS[mode].hidden = true; }, 18000); // #hidden: dold läcka efter första natten
+setMode('building', true);
+setRoll(/roll=vvs/.test(location.hash) ? 'vvs' : /roll=agare/.test(location.hash) ? 'agare' : (() => { try { return localStorage.getItem('villaRoll'); } catch { return null; } })() || 'agare');
+if (/demo/.test(location.hash)) setTimeout(runDemo, 300);
+if (hl && sensorById[hl[1]]) setTimeout(() => { select(hl[1]); startLeak(sensorById[hl[1]]); updateUI(); }, 17000);
+animate();
+setInterval(tick, 500);
+tick();
+</script>
+</body>
+</html>
