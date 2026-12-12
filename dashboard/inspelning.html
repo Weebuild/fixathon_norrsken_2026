@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspelning – träningsdata för burk-AI:n</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f1012; --s1: #191919; --s2: #222324; --b: #333539; --t: #efefef; --t2: #9c9c9c; --acc: #338ced; --good: #0aac23; --bad: #dc3c3d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--t); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--b); background: var(--s1); flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  button { font: inherit; color: var(--t); background: var(--s2); border: 1px solid var(--b); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+  button.primary { background: var(--acc); border-color: var(--acc); }
+  button:disabled { opacity: .45; cursor: default; }
+  .chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--b); color: var(--t2); font-size: 12px; }
+  .chip.on { color: var(--t); border-color: var(--good); }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) 380px; gap: 14px; padding: 14px 16px; }
+  .card { background: var(--s2); border: 1px solid var(--b); border-radius: 8px; padding: 12px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; }
+  .note { color: var(--t2); font-size: 12px; }
+  .labels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .lab { text-align: left; padding: 12px; border-width: 2px; position: relative; }
+  .lab b { display: block; font-size: 15px; }
+  .lab small { color: var(--t2); }
+  .lab .n { position: absolute; right: 10px; top: 10px; font-variant-numeric: tabular-nums; color: var(--t2); }
+  .lab.rec { border-color: var(--bad); background: #3a1a1a; }
+  .lab.rec::after { content: '● SPELAR IN'; position: absolute; right: 10px; bottom: 8px; color: #ff6060; font-size: 11px; font-weight: 700; }
+  .lab.pos b { color: #6fdc7f; }
+  #stop { width: 100%; margin-top: 8px; padding: 10px; }
+  #status { font-size: 22px; font-weight: 700; margin: 4px 0 2px; }
+  canvas { width: 100%; height: 140px; display: block; background: #121315; border-radius: 6px; }
+  #bands { height: 110px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 3px 4px; border-bottom: 1px solid var(--b); text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  #log { font: 11px/1.35 ui-monospace, Menlo, monospace; color: var(--t2); max-height: 150px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  kbd { background: #333; border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inspelning: träningsdata för burk-AI:n</h1>
+  <button id="btnConnect" class="primary">Anslut kort (USB)</button>
+  <span class="chip" id="chip">ej ansluten</span>
+  <button id="btnCal" disabled>Kalibrera tystnad</button>
+  <span style="flex:1"></span>
+  <button id="btnCsv" disabled>Ladda ner CSV</button>
+  <button id="btnClearAll">Töm allt</button>
+  <a href="index.html" style="color:var(--t2);font-size:12px">← dashboard</a>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>1. Välj vad du gör, tryck på knappen, gör ljudet, tryck Stopp</h2>
+      <div class="note" style="margin-bottom:8px">Allt kortet skickar medan en etikett är aktiv sparas med den etiketten. Snabbtangenter <kbd>1</kbd>–<kbd>8</kbd>, <kbd>mellanslag</kbd> = stopp.
+        Grönt namn = det AI:n ska larma på. Allt annat lär den sig att ignorera.</div>
+      <div class="labels" id="labels"></div>
+      <button id="stop">■ Stopp (spara inget)</button>
+    </div>
+
+    <div class="card">
+      <h2>Live från kortet</h2>
+      <div class="row"><div id="status">–</div><span class="note" id="statusSub"></span></div>
+      <canvas id="chart"></canvas>
+      <div class="note" style="margin:6px 0 4px"><span style="color:#5fd0ff">━ nivå (bas)</span> · <span style="color:#fbb315">┅ gräns</span> · <span style="color:#c792ff">━ bas/diskant-kvot ×100</span> · röda streck = tap_detected · senaste 20 s</div>
+      <canvas id="bands"></canvas>
+      <div class="note" style="margin-top:4px">Senaste ljudfingeravtrycket (features-raden): ett stapel per frekvensband.</div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>2. Insamlat</h2>
+      <table><thead><tr><th>Etikett</th><th>features</th><th>tube_sound</th><th>larm</th><th></th></tr></thead><tbody id="tbl"></tbody></table>
+      <div class="note" style="margin-top:8px">Sikta på minst 20 ljud (features-rader) per etikett. Datan sparas också i webbläsaren, så en omladdning tappar inget.</div>
+    </div>
+    <div class="card">
+      <h2>3. Ladda ner och träna</h2>
+      <div class="note">Tryck "Ladda ner CSV" och lägg filen i <code>firmware/lackdetektor/data/</code>. Träningsskriptet tränar en liten modell (burk mot allt annat) och skriver in den i firmwaren.</div>
+    </div>
+    <div class="card">
+      <h2>Rådata</h2>
+      <div id="log">–</div>
+    </div>
+  </aside>
+</main>
+
+<script>
+// Etiketter. pos = det AI:n ska känna igen som burkknack.
+const LABELS = [
+  { id: 'burk', name: 'Burk', hint: 'knacka på burken mot mikrofonen, hårt och löst', pos: true },
+  { id: 'burk_prat', name: 'Burk + prat', hint: 'knacka på burken medan någon pratar', pos: true },
+  { id: 'knapp', name: 'Fingerknäpp', hint: 'knäpp nära kortet' },
+  { id: 'bord', name: 'Bordsknack', hint: 'knacka och dunka i bordet' },
+  { id: 'rorelse', name: 'Rörelse', hint: 'gå runt bordet, flytta saker' },
+  { id: 'prat', name: 'Prat', hint: 'prata normalt och högt, skratta, hosta' },
+  { id: 'rum', name: 'Rumsljud', hint: 'stolar, steg, kopp och mobil på bordet' },
+  { id: 'tyst', name: 'Tyst', hint: 'helt tyst rum' },
+];
+const SAVE_TYPES = new Set(['features', 'tube_sound', 'tap_detected', 'tap_ended', 'calibration', 'settings']);
+const STORE = 'lackdetektor_inspelning_v1';
+
+let rows = JSON.parse(localStorage.getItem(STORE) || '[]');
+let active = null, port = null, writer = null, connected = false;
+const pts = [], taps = []; let lastBands = null, lastTube = null, lastAt = 0;
+const $ = id => document.getElementById(id);
+
+// --- etikettknappar ---
+LABELS.forEach((l, i) => {
+  const b = document.createElement('button');
+  b.className = 'lab' + (l.pos ? ' pos' : ''); b.dataset.id = l.id;
+  b.innerHTML = `<b>${i + 1}. ${l.name}</b><small>${l.hint}</small><span class="n"></span>`;
+  b.onclick = () => setActive(active === l.id ? null : l.id);
+  $('labels').appendChild(b);
+});
+function setActive(id) {
+  active = id;
+  document.querySelectorAll('.lab').forEach(b => b.classList.toggle('rec', b.dataset.id === id));
+  $('stop').textContent = id ? `■ Stopp (spelar in: ${LABELS.find(l => l.id === id).name})` : '■ Stopp (spara inget)';
+}
+$('stop').onclick = () => setActive(null);
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); setActive(null); }
+  const n = +e.key; if (n >= 1 && n <= LABELS.length) setActive(LABELS[n - 1].id);
+});
+
+// --- serieport ---
+const logLines = [];
+function log(s) { logLines.push(s); if (logLines.length > 60) logLines.shift(); $('log').textContent = logLines.join('\n'); $('log').scrollTop = 1e9; }
+async function send(action, value = '') {
+  if (!writer) return;
+  const line = JSON.stringify({ action, value: String(value) });
+  log('→ ' + line); await writer.write(line + '\n');
+}
+$('btnConnect').onclick = async () => {
+  if (!('serial' in navigator)) { alert('Web Serial kräver Chrome, Edge eller Brave.'); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    connected = true; setChip();
+    const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(() => {});
+    writer = enc.writable.getWriter();
+    const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value; let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        let msg; try { msg = JSON.parse(line); } catch { log(line); continue; }
+        onMsg(msg, line);
+      }
+    }
+  } catch (e) { log('Fel: ' + e.message); }
+  connected = false; writer = null; setChip();
+};
+function setChip() {
+  $('chip').textContent = connected ? 'ansluten' : 'ej ansluten'; $('chip').classList.toggle('on', connected);
+  $('btnConnect').disabled = connected; $('btnCal').disabled = !connected;
+}
+$('btnCal').onclick = () => send('calibrate');
+
+function onMsg(msg, line) {
+  const now = Date.now(), type = msg.type ?? 'event', p = msg.payload ?? {};
+  lastAt = now;
+  if (type !== 'tube_sound') log(line);
+  if (type === 'tube_sound') { lastTube = p; pts.push({ t: now, v: +p.level || 0, thr: p.threshold == null ? null : +p.threshold, r: p.ratio == null ? null : +p.ratio * 100 }); }
+  if (type === 'tap_detected') taps.push(now);
+  if (type === 'features') lastBands = p;
+  while (pts.length && now - pts[0].t > 21000) pts.shift();
+  if (active && SAVE_TYPES.has(type)) {
+    rows.push({ t: now, label: active, type, ...flatten(p) });
+    if (rows.length % 20 === 0) persist();
+    renderTable();
+  }
+}
+function flatten(o, pre = '', out = {}) {
+  for (const [k, v] of Object.entries(o)) {
+    const key = pre ? `${pre}_${k}` : k;
+    if (Array.isArray(v)) v.forEach((x, i) => (x && typeof x === 'object') ? flatten(x, `${key}${i}`, out) : (out[`${key}${i}`] = x));
+    else if (v && typeof v === 'object') flatten(v, key, out);
+    else out[key] = v;
+  }
+  return out;
+}
+function persist() { try { localStorage.setItem(STORE, JSON.stringify(rows)); } catch { /* fullt */ } }
+setInterval(persist, 3000);
+
+// --- tabell ---
+function renderTable() {
+  const c = {}; for (const l of LABELS) c[l.id] = { features: 0, tube_sound: 0, tap_detected: 0 };
+  for (const r of rows) if (c[r.label] && r.type in c[r.label]) c[r.label][r.type]++;
+  $('tbl').innerHTML = LABELS.map(l => `<tr><td>${l.pos ? '<b style="color:#6fdc7f">' + l.name + '</b>' : l.name}</td><td>${c[l.id].features}</td><td>${c[l.id].tube_sound}</td><td>${c[l.id].tap_detected}</td><td><button data-clear="${l.id}" style="padding:1px 6px;font-size:11px">töm</button></td></tr>`).join('');
+  document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { if (confirmClear(b.dataset.clear)) { rows = rows.filter(r => r.label !== b.dataset.clear); persist(); renderTable(); } });
+  document.querySelectorAll('.lab').forEach(b => { const x = c[b.dataset.id]; b.querySelector('.n').textContent = x.features ? `${x.features} ljud` : (x.tube_sound ? `${x.tube_sound} block` : ''); });
+  $('btnCsv').disabled = !rows.length;
+}
+function confirmClear(id) { return window.confirm(`Töm all data för "${LABELS.find(l => l.id === id)?.name ?? id}"?`); }
+$('btnClearAll').onclick = () => { if (window.confirm('Töm ALL insamlad data?')) { rows = []; persist(); renderTable(); } };
+
+// --- CSV ---
+$('btnCsv').onclick = () => {
+  const cols = ['t', 'label', 'type']; const seen = new Set(cols);
+  for (const r of rows) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); cols.push(k); }
+  const esc = v => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const csv = [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `inspelning_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+  a.click(); URL.revokeObjectURL(a.href);
+};
+
+// --- ritning ---
+function draw() {
+  requestAnimationFrame(draw);
+  const now = Date.now(), on = now - lastAt < 1500;
+  const det = lastTube?.detected;
+  $('status').textContent = !connected ? 'Anslut kortet' : !on ? 'Väntar på data…' : det ? 'LARM' : 'lyssnar';
+  $('status').style.color = det ? '#ff6060' : 'var(--t)';
+  $('statusSub').textContent = lastTube ? `nivå ${Math.round(+lastTube.level || 0)} · kvot ${(+lastTube.ratio || 0).toFixed(1)} · gräns ${lastTube.threshold ?? '–'}${active ? ' · spelar in: ' + active : ''}` : '';
+  chart(now); bands();
+}
+function fit(cv) { const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); } const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); return [c, W, H]; }
+function chart(now) {
+  const [c, W, H] = fit($('chart'));
+  let hi = 200; for (const p of pts) hi = Math.max(hi, p.v, p.thr ?? 0, p.r ?? 0);
+  const x = t => W - (now - t) / 20000 * W, y = v => H - 4 - v / (hi * 1.1) * (H - 8);
+  c.strokeStyle = '#dc3c3d'; c.lineWidth = 2;
+  for (const t of taps) if (now - t < 20000) { c.beginPath(); c.moveTo(x(t), 0); c.lineTo(x(t), H); c.stroke(); }
+  const line = (k, col, dash, w) => { c.beginPath(); c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = w; let s = false; for (const p of pts) { if (p[k] == null) continue; s ? c.lineTo(x(p.t), y(p[k])) : c.moveTo(x(p.t), y(p[k])); s = true; } c.stroke(); c.setLineDash([]); };
+  line('r', '#c792ff', [], 1); line('thr', '#fbb315', [5, 4], 1.5); line('v', '#5fd0ff', [], 2);
+}
+function bands() {
+  const [c, W, H] = fit($('bands'));
+  if (!lastBands) { c.fillStyle = '#9c9c9c'; c.font = '12px system-ui'; c.fillText('Inga features-rader än (kommer när kortet hör ett ljud)', 10, H / 2); return; }
+  const vals = Object.entries(flatten(lastBands)).filter(([k, v]) => typeof v === 'number' && /^(b|band)/i.test(k));
+  const list = vals.length ? vals : Object.entries(flatten(lastBands)).filter(([, v]) => typeof v === 'number');
+  const max = Math.max(1, ...list.map(([, v]) => Math.abs(v))), bw = W / list.length;
+  list.forEach(([k, v], i) => {
+    const h = Math.abs(v) / max * (H - 18);
+    c.fillStyle = '#5fd0ff'; c.fillRect(i * bw + 3, H - 14 - h, bw - 6, h);
+    c.fillStyle = '#9c9c9c'; c.font = '10px system-ui'; c.textAlign = 'center'; c.fillText(k, i * bw + bw / 2, H - 2);
+  });
+}
+renderTable(); setChip(); draw();
+</script>
+</body>
+</html>
