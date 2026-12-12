@@ -74,6 +74,20 @@ Kommandon från dashboarden: `calibrate`, `sensitivity <1.2–30>`, `reset_count
 Fukt och temperatur visas på live-kortet så fort kortet skickar `aht20_humidity`/`aht20_temperature`
 (lägg till AHT20 i firmware). "Demo utan kort" kör samma rader simulerat; klicka i grafen för att knacka.
 
+## Två kort på samma rörsystem
+
+Dashboarden kan ha två Atech-kort anslutna samtidigt, med var sin USB-kabel. Klicka "Anslut kort A" och välj
+den första porten, sedan "Anslut kort B" och välj den andra. Kort A driver nod S2/B2 och kort B nod S3/B3.
+
+- När ett kort skickar `tap_detected` skickar dashboarden actionen `peer_alert` med kortets namn (`A` eller `B`)
+  till det andra kortet. `main.cpp` larmar då i 1,5 s: LED-griden och knappen lyser lila, skärmen visar
+  `PIPE!` och `FROM A`. Kortet bekräftar med raden `{"type":"peer_alert","payload":{"from":"A"}}`.
+- Hör båda korten samma ljud (inom 0,6 s) jämför dashboarden ljudnivåerna och visar vilket kort källan
+  ligger närmast. Hör bara ett kort ljudet ligger källan nära det kortet.
+- Båda korten kör samma `main.cpp`, och samma firmware kan flashas på båda.
+- "Demo" finns per kort. Med båda i demoläge betyder ett klick i ett korts graf ett knack vid det kortet.
+  Det andra kortet hör knacket svagare.
+
 ## För Martin och Armin (software)
 
 Dashboarden läser kortet i `connectSerial()` och `handleEvent()` i `dashboard/index.html`.
