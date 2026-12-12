@@ -2,7 +2,6 @@
 #include "transport.h"
 #include "esp_system.h"
 #include <Wire.h>          // the shared driver library needs Wire on the include path
-#include "i2c_software.h"  // pulls the shared driver library into the dependency scan (no I2C part here)
 #include "pins.h"
 #include "modules/shared/atech_helpers.h"
 #include "modules/display/st7735_tft.h"
@@ -110,7 +109,7 @@ static void setLights() {
   neopixel_grid.show();
 }
 
-// Portrait 80x160, top toward the board's top edge.
+// Portrait 80x160, top toward the board's top edge (setRotation(2) on the left column).
 static void drawScreen() {
   st7735_tft.clear();
   uint16_t stateCol = calibrating ? ST7735_TFT::COLOR_YELLOW
@@ -148,7 +147,7 @@ void setup() {
   Serial.setTxTimeoutMs(0);
   p2p_transport_setup();
   st7735_tft.begin();
-  st7735_tft.setRotation(0);
+  st7735_tft.setRotation(2);
   microphone.begin();
   button_module.begin();
   neopixel_grid.begin();
