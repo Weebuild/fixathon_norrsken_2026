@@ -199,7 +199,12 @@ void loop() {
 
   if (!sampleTimer.ready(8)) { delay(1); return; }
 
-  if (pressed) { pressed = false; startCalibration(); setLights(); }
+  if (pressed) {
+    pressed = false;
+    Serial.println("{\"type\":\"button\",\"payload\":{\"pressed\":true}}");   // dashboarden visar knapptrycket
+    startCalibration();
+    setLights();
+  }
 
   uint32_t now = millis();
   bool fresh = analyseChunk();
