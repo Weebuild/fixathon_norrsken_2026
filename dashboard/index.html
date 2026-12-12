@@ -394,7 +394,6 @@ function tick() {
     if (s.risk >= 80 && !s.critAt) s.critAt = now;
     if (autoShut && VALVE_SYS.has(s.sys) && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500) closeValve(s, true);
   }
-  if (liveValues.vib > 0.02) liveValues.vib *= 0.6;
   tickMeters();
   updateLocMarkers();
   updateUI();
@@ -408,12 +407,12 @@ function startLeak(s) {
 function closeValve(s, auto) {
   s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0;
   logNote(s, auto ? 'Ventil stängd automatiskt' : 'Ventil stängd manuellt', '#338ced', '■');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction('valve_speed', 200); setTimeout(() => sendAction('valve_stop'), 1500); }
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, 200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
 function openValve(s) {
   s.valveClosed = false; s.closedAt = null; s.critAt = null;
   logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction('valve_speed', -200); setTimeout(() => sendAction('valve_stop'), 1500); }
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
 function pickLoc(s) {
   const view = VIEWS[s.mode];
@@ -488,32 +487,55 @@ const fmtL = v => v >= 1e6 ? `${fmtNum(v / 1e6, 1)} miljoner` : fmtNum(v, v < 10
 let liveConnected = false; const liveValues = {};
 const rawlog = document.getElementById('rawlog'); const rawLines = [];
 function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.shift(); rawlog.textContent = rawLines.join('\n'); rawlog.scrollTop = 1e9; }
-// Atech-protokoll: {"type":"event","payload":{"event_type":"sensor","key":"mic_level","value":123}}
-// Firmware: firmware/leakguard (mic, th, imu, valve, led, spk)
+// Atech-protokoll och event-nycklar: se docs/integrationsguide.md. Firmware: firmware/lacksensor.
 let serialWriter = null;
+// Instansnamn för actions (neopixel_fill, valve_speed, spk_play_rtttl). Uppdateras från kortets boot-rad.
+const INST = { neopixel: 'neopixel', dc_motor: 'valve', speaker: 'spk' };
 function handleEvent(msg) {
-  if (msg.type && msg.type !== 'event') return; // ack/boot visas bara i rådataloggen
+  // Atech-kortet skickar {"type":"event","payload":{"event_type","key","value","source"}}; ack-rader ignoreras.
+  // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions (se INST).
+  if (msg.type === 'boot') { for (const m of msg.payload?.modules ?? []) if (m.module in INST) INST[m.module] = m.instance; return; }
+  if (msg.type === 'ack') { ackNext(); return; }
+  if (msg.type && msg.type !== 'event') return;
   const ev = msg.payload ?? msg;
-  const key = String(ev.key ?? '').toLowerCase();
-  const num = typeof ev.value === 'number' ? ev.value : parseFloat(ev.value);
-  if (Number.isNaN(num)) return;
-  if (key.endsWith('_level')) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
-  else if (key.endsWith('_humidity')) liveValues.hum = num;
-  else if (key.endsWith('_temperature')) liveValues.temp = num;
-  else if (key.endsWith('_shake')) liveValues.vib = 0.3;
-  else return;
-  sensorById[liveIdFor(mode)].lastLive = Date.now();
+  const s = sensorById[liveIdFor(mode)];
+  const key = String(ev.key ?? ev.event_type ?? '').toLowerCase();
+  const val = ev.value;
+  const num = typeof val === 'number' ? val : parseFloat(val);
+  if (val && typeof val === 'object') {
+    if ('temperature' in val) liveValues.temp = +val.temperature;
+    if ('humidity' in val) liveValues.hum = +val.humidity;
+    const ax = val.x ?? val.ax, ay = val.y ?? val.ay, az = val.z ?? val.az;
+    if (ax !== undefined) liveValues.vib = Math.abs(Math.hypot(+ax, +ay || 0, +az || 0) - 1);
+  } else if (!Number.isNaN(num)) {
+    if (/tilt|orientation|shake/.test(key)) { /* lutning/läge är inte vibration; imu_vibration används i stället */ }
+    else if (/mic|level|sound|audio/.test(key)) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
+    else if (/hum/.test(key)) liveValues.hum = num;
+    else if (/temp|aht/.test(key)) liveValues.temp = num;
+    else if (/accel|imu|icm|orient|gyro|vib|shake/.test(key)) liveValues.vib = Math.abs(num);
+  }
+  s.lastLive = Date.now();
 }
+// Actions köas: nästa skickas först när kortet svarat med en ack (eller efter 600 ms).
+const actionQueue = []; let actionBusy = null;
 function sendAction(key, value) {
   const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
-  const line = JSON.stringify({ action: key, value: v });
-  logRaw('→ ' + line);
-  if (serialWriter) serialWriter.write(line + '\n').catch(e => logRaw('Fel vid sändning: ' + e.message));
+  actionQueue.push(JSON.stringify({ action: key, value: v }));
+  pumpActions();
 }
+function pumpActions() {
+  if (actionBusy || !actionQueue.length) return;
+  const line = actionQueue.shift();
+  logRaw('→ ' + line);
+  if (!serialWriter) return pumpActions();
+  serialWriter.write(line + '\n').catch(e => logRaw('Fel vid sändning: ' + e.message));
+  actionBusy = setTimeout(ackNext, 600);
+}
+function ackNext() { clearTimeout(actionBusy); actionBusy = null; pumpActions(); }
 const LED = { good: { r: 0, g: 60, b: 0 }, warning: { r: 120, g: 80, b: 0 }, serious: { r: 170, g: 50, b: 0 }, critical: { r: 255, g: 0, b: 0 } };
 function boardStatus(key) {
-  sendAction('led_fill', LED[key]);
-  if (key === 'critical') sendAction('spk_play_rtttl', 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
+  sendAction(`${INST.neopixel}_fill`, LED[key]);
+  if (key === 'critical') sendAction(`${INST.speaker}_play_rtttl`, 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
 }
 async function connectSerial() {
   if (!('serial' in navigator)) { alert('Web Serial kräver Chrome eller Edge.'); return; }
@@ -525,7 +547,7 @@ async function connectSerial() {
     serialWriter = enc.writable.getWriter();
     resetSensor(sensorById[liveIdFor(mode)]);
     setLiveChip();
-    sendAction('spk_set_volume', 0.4); boardStatus('good');
+    sendAction(`${INST.speaker}_set_volume`, 0.4); boardStatus('good');
     const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     while (true) {
@@ -541,7 +563,7 @@ async function connectSerial() {
       }
     }
   } catch (e) { logRaw('Fel: ' + e.message); }
-  liveConnected = false; serialWriter = null; setLiveChip();
+  liveConnected = false; serialWriter = null; actionQueue.length = 0; ackNext(); setLiveChip();
 }
 function setLiveChip() {
   document.getElementById('chipLive').classList.toggle('on', liveConnected);
