@@ -5,8 +5,9 @@ import { KIND, CY, ALARM_COLOR, sensors } from './model.js';
 function makeScene() {
   const sc = new THREE.Scene();
   sc.background = new THREE.Color('#0b0c0e');
-  sc.add(new THREE.HemisphereLight('#c9d6ff', '#202020', 0.9));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.4); sun.position.set(60, 120, 40); sc.add(sun);
+  sc.add(new THREE.HemisphereLight('#dfe6f5', '#15171b', 0.45));
+  const sun = new THREE.DirectionalLight('#fff6ea', 1.1); sun.position.set(60, 120, 40); sc.add(sun);
+  const rim = new THREE.DirectionalLight('#9db8ff', 0.35); rim.position.set(-80, 40, -60); sc.add(rim);
   return sc;
 }
 function offsetPath(pts, d) {
@@ -50,31 +51,41 @@ function addPipe(view, { to, kind, pts, radius, corner, spacing, speed, reverse 
   const curve = roundedCurve(pts, corner);
   const len = curve.getLength();
   const col = new THREE.Color(KIND[kind].color);
-  const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.4, transparent: true, opacity: 0.92 });
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, Math.round(len * 3)), radius, 10, false), mat);
+  // lackerat rör: klarlack ger en ren högdager längs röret, ingen genomskinlighet som ger sorteringsfel
+  const mat = new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.06, roughness: 0.38, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.18, transparent: false, opacity: 1 });
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(12, Math.round(len * 4)), radius, 18, false), mat);
+  // ändlock så att röret inte ser ihåligt ut
+  const capGeo = new THREE.SphereGeometry(radius, 18, 12);
+  for (const u of [0, 1]) { const c = new THREE.Mesh(capGeo, mat); c.position.copy(curve.getPointAt(u)); mesh.add(c); }
   view.scene.add(mesh);
   const pipe = { to, kind, sys: KIND[kind].sys, mesh, curve, len, radius };
   view.pipes.push(pipe);
-  const n = Math.max(2, Math.round(len / spacing));
-  const pmat = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.45) });
-  const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(radius * 0.72, 8, 8), pmat, n);
+  // flödet: korta ljusstreck längs röret i stället för kulor
+  const n = Math.max(2, Math.round(len / (spacing * 1.5)));
+  const pmat = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.65), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const inst = new THREE.InstancedMesh(new THREE.CapsuleGeometry(radius * 0.42, radius * 2.6, 4, 10), pmat, n);
   view.scene.add(inst);
   view.flows.push({ pipe, inst, n, phase: Math.random(), speed, reverse });
   view.sysObjs.push({ sys: pipe.sys, obj: mesh }, { sys: pipe.sys, obj: inst });
 }
 function addSensor(view, s, sc, groundRing) {
   const pos = s.pos3, scn = view.scene;
-  const mk = geo => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#0aac23', emissive: '#0aac23', emissiveIntensity: 0.6 }));
+  // sensornod: grafitgrå puck med en statusring som lyser, tunn stav och en liten statuslampa
+  const mk = geo => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#0aac23', emissive: '#0aac23', emissiveIntensity: 1.1, roughness: 0.4 }));
   const g = new THREE.Group(); scn.add(g);
-  const body = mk(new THREE.SphereGeometry(1.7 * sc, 24, 16)); body.position.set(...pos); body.userData.id = s.id; g.add(body);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * sc, 0.12 * sc, 7 * sc, 6), new THREE.MeshBasicMaterial({ color: '#6b6f78' }));
-  stem.position.set(pos[0], pos[1] + 3.5 * sc, pos[2]); g.add(stem);
-  const beacon = mk(new THREE.OctahedronGeometry(1.1 * sc)); beacon.position.set(pos[0], pos[1] + 7.6 * sc, pos[2]); beacon.userData.id = s.id; g.add(beacon);
+  const housing = new THREE.Mesh(new THREE.CylinderGeometry(1.25 * sc, 1.35 * sc, 1.0 * sc, 40),
+    new THREE.MeshPhysicalMaterial({ color: '#23272e', metalness: 0.55, roughness: 0.32, clearcoat: 0.6 }));
+  housing.position.set(...pos); housing.userData.id = s.id; g.add(housing);
+  const body = mk(new THREE.TorusGeometry(1.32 * sc, 0.16 * sc, 12, 56)); body.rotation.x = Math.PI / 2;
+  body.position.set(pos[0], pos[1] + 0.05 * sc, pos[2]); body.userData.id = s.id; g.add(body);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * sc, 0.07 * sc, 6.2 * sc, 8), new THREE.MeshStandardMaterial({ color: '#4a4f58', metalness: 0.6, roughness: 0.4 }));
+  stem.position.set(pos[0], pos[1] + 3.6 * sc, pos[2]); g.add(stem);
+  const beacon = mk(new THREE.SphereGeometry(0.55 * sc, 24, 16)); beacon.position.set(pos[0], pos[1] + 7.0 * sc, pos[2]); beacon.userData.id = s.id; g.add(beacon);
   const ring = new THREE.Mesh(new THREE.RingGeometry(2.2 * sc, 2.6 * sc, 40), new THREE.MeshBasicMaterial({ color: ALARM_COLOR, transparent: true, opacity: 0, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(pos[0], groundRing ? 0.1 : pos[1], pos[2]); g.add(ring);
   const hit = new THREE.Mesh(new THREE.SphereGeometry(3 * sc, 8, 8), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.set(pos[0], pos[1] + 3.5 * sc, pos[2]); hit.userData.id = s.id; g.add(hit);
-  view.pickables.push(body, beacon, hit);
+  view.pickables.push(housing, body, beacon, hit);
   const label = addLabel(view, '', (sc < 0.9 && !groundRing ? 'small ' : '') + (s.live ? 'live' : ''), [pos[0], pos[1] + 10.5 * sc, pos[2]], s.sys);
   view.sysObjs.push({ sys: s.sys, obj: g });
   view.sensorObjs[s.id] = { body, beacon, ring, label };
@@ -139,11 +150,11 @@ for (const bx of [39, 43, 47, 51]) for (const bz of [41, 46, 51]) GEO_HOLES.push
   const v = VIEWS.campus = newView({ pos: [100, 95, 125], target: [-5, -2, 0] }, { pos: [-5, 210, 0.01], target: [-5, 0, 0] });
   v.scene.fog = new THREE.Fog('#0b0c0e', 260, 480);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 170),
-    new THREE.MeshStandardMaterial({ color: '#1d2a22', transparent: true, opacity: 0.5, roughness: 1, depthWrite: false }));
+    new THREE.MeshStandardMaterial({ color: '#161a1f', transparent: true, opacity: 0.38, roughness: 1, depthWrite: false }));
   ground.rotation.x = -Math.PI / 2; v.scene.add(ground);
-  const grid = new THREE.GridHelper(240, 48, '#2c3a31', '#24302a'); grid.position.y = 0.02; v.scene.add(grid);
+  const grid = new THREE.GridHelper(240, 48, '#20252c', '#1a1e24'); grid.position.y = 0.02; v.scene.add(grid);
   for (const [w, d, x, z] of [[170, 7, -23, 0], [7, 40, -40, 0], [7, 40, 0, 0]]) {
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: '#2a2b2d', transparent: true, opacity: 0.55 }));
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: '#22262c', transparent: true, opacity: 0.45, roughness: 0.9 }));
     road.rotation.x = -Math.PI / 2; road.position.set(x, 0.05, z); v.scene.add(road);
   }
   for (const b of CAMPUS_BUILDINGS) {
@@ -255,7 +266,7 @@ P('B11', 'dag', [[-21, -4.3, 13], [21, -4.3, 13], [21, -4.3, 0]], 0.14);
 
 {
   const v = VIEWS.building = newView({ pos: [-46, 28, 52], target: [-4, 3, -1] }, { pos: [-3, 5, 72], target: [-3, 5, 0] });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, 80), new THREE.MeshStandardMaterial({ color: '#1d2a22', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, 80), new THREE.MeshStandardMaterial({ color: '#14171b', transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; v.scene.add(ground);
   for (const y of [-4, 0, 4, 8, 12]) box(v, [40, 0.15, 24], [0, y, 0], { opacity: y === 0 ? 0.1 : 0.15, edges: '#596173', edgeOpacity: 0.7 });
   box(v, [40, 16, 24], [0, 4, 0], { opacity: 0.04, edges: '#8a93a6', edgeOpacity: 0.55 });

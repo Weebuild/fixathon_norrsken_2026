@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { KIND, ALARM_COLOR, statusOf, sensorById, fmtNum } from './model.js';
 import { VIEWS } from './views.js';
 import { ui, store, select, setMode, modeSensors } from './engine.js';
@@ -11,7 +12,12 @@ export function createStage(host, labelsHost) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   host.appendChild(renderer.domElement);
+  // mjuk studiomiljö som reflektioner i rör och noder
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  for (const v of Object.values(VIEWS)) { v.scene.environment = envMap; v.scene.environmentIntensity = 0.55; }
   const labelRenderer = new CSS2DRenderer({ element: labelsHost });
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1200);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -76,12 +82,13 @@ export function createStage(host, labelsHost) {
       const alarm = sensorById[p.to].risk >= 60;
       const c = alarm ? ALARM_COLOR : KIND[p.kind].color;
       p.mesh.material.color.set(c); p.mesh.material.emissive.set(c);
-      if (!alarm) p.mesh.material.emissiveIntensity = 0.25;
-      p.mesh.material.opacity = dim && !alarm ? 0.12 : 0.92;
+      if (!alarm) p.mesh.material.emissiveIntensity = 0.06;
+      const faded = dim && !alarm;
+      if (p.mesh.material.transparent !== faded) { p.mesh.material.transparent = faded; p.mesh.material.depthWrite = !faded; p.mesh.material.needsUpdate = true; }
+      p.mesh.material.opacity = faded ? 0.12 : 1;
     }
     for (const f of view.flows) {
-      f.inst.material.transparent = true;
-      f.inst.material.opacity = dim && sensorById[f.pipe.to].risk < 60 ? 0.15 : 1;
+      f.inst.material.opacity = dim && sensorById[f.pipe.to].risk < 60 ? 0.12 : 0.9;
     }
     updateLocMarkers();
   }
@@ -120,7 +127,7 @@ export function createStage(host, labelsHost) {
   }
 
   // ---------- animation ----------
-  const clock = new THREE.Clock(), m4 = new THREE.Matrix4();
+  const clock = new THREE.Clock(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
   function animate() {
     raf = requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
@@ -139,7 +146,8 @@ export function createStage(host, labelsHost) {
       for (let i = 0; i < f.n; i++) {
         let u = (f.phase + i / f.n) % 1;
         if (f.reverse) u = 1 - u;
-        m4.makeTranslation(f.pipe.curve.getPointAt(u));
+        q.setFromUnitVectors(UP, f.pipe.curve.getTangentAt(u));
+        m4.compose(f.pipe.curve.getPointAt(u), q, ONE);
         f.inst.setMatrixAt(i, m4);
       }
       f.inst.instanceMatrix.needsUpdate = true;
@@ -147,12 +155,12 @@ export function createStage(host, labelsHost) {
     for (const [id, o] of Object.entries(view.sensorObjs)) {
       const s = sensorById[id], st = statusOf(s.risk);
       const alarm = st.key === 'serious' || st.key === 'critical';
-      o.beacon.rotation.y += dt * 1.2;
-      o.body.scale.setScalar((alarm ? 1 + 0.25 * Math.sin(t * 8) : 1) * (id === ui.selected[ui.mode] ? 1.3 : 1));
+      o.body.scale.setScalar((alarm ? 1 + 0.12 * Math.sin(t * 8) : 1) * (id === ui.selected[ui.mode] ? 1.25 : 1));
+      o.beacon.material.emissiveIntensity = alarm ? 1.2 + 0.8 * Math.sin(t * 8) : 1.1;
       o.ring.material.opacity = alarm ? 0.35 + 0.35 * Math.sin(t * 6) : 0;
       o.ring.scale.setScalar(alarm ? 1 + ((t * 0.8) % 1) * 2.5 : 1);
     }
-    for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 6);
+    for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.35 + 0.25 * Math.sin(t * 6);
     for (const o of Object.values(view.locObjs ?? {})) o.sphere.scale.setScalar(1 + 0.3 * Math.sin(t * 7));
     for (const b of BOARDS) {
       const lo = view.sensorObjs[sensorIdFor(b)];
