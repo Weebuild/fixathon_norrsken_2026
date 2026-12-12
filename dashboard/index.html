@@ -608,6 +608,7 @@ function pumpActions(b) {
 }
 function ackNext(b) { clearTimeout(b.busy); b.busy = null; pumpActions(b); }
 function boardStatus(b, key) {
+  if (b.last) return;   // lackdetektor-firmwaren styr själv sina lampor (grön/röd/lila); skriv inte över dem
   sendAction(b, `${b.inst.neopixel}_fill`, LED[key]);
   if (key === 'critical') sendAction(b, `${b.inst.speaker}_play_rtttl`, 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
 }
