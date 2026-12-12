@@ -5,3 +5,4 @@
 - `bilder/atech-kortet.jpg`: Atech-kortet med skärm, LED-grid och mikrofon.
 - `bilder/dashboard-tva-kort.png`, `bilder/dashboard-live-kort.png`: dashboarden med korten anslutna.
 - `presentation.pdf`: pitchen "Läckagevakt – Fixathon Skåne" (11 sidor).
+- `bilder/teamet.jpg`: teambild (nedskalad till 1600 px, utan EXIF/GPS).
