@@ -1,8 +1,6 @@
-# Läckagevakt för ledningsnät (Fixathon Lund 2026, Physical AI / Atech)
+# Läckagevakt för ledningsnät (Skåne Fixathon 2026, Lund, Physical AI / Atech)
 
-Sensornoder byggda på Atech-kittet mäter ljud, fukt, temperatur och vibration vid rör.
-En AI-modell lär sig varje nods normalläge och larmar när avvikelserna tyder på en läcka.
-Dashboarden visar LTH-campus och Studiecentrum i 3D, med en nod live från kortet.
+Sensornoder byggda på hårdvaruplattformen Atech mäter förändringar i vattenledningar. En regressionsmodell lär sig varje nods normalläge och larmar när avvikelser tyder på en läcka. Webgränssnittet visar en 3D-modell av systemet som helhet och låter en operatör identifiera exakt var läckan har skett.
 
 - **`PROJEKT.md`: allt om projektet, börja här** (idé, hårdvara, firmware, AI, tvåkortssystem, flashning, demo).
 - `dashboard/index.html`: dashboarden. Kör `python3 -m http.server 8000` i `dashboard/`, öppna i Chrome/Edge.
@@ -10,4 +8,4 @@ Dashboarden visar LTH-campus och Studiecentrum i 3D, med en nod live från korte
 - `docs/integrationsguide.md`: dataformatet mellan kort och dashboard.
 - `fixathon-physical-ai-kontext.md`: eventet, roller, hårdvara och Atech-kommandon.
 
-Team: Riwan och Elias (firmware), Armin och Martin (software).
+Team: Riwan Alberkawi, Martin Pranjic, Elias Åradsson, Armin Beiragh
