@@ -17,13 +17,18 @@ code:
     // Kontaktläge: larma bara på stark LÅGFREKVENT vibration som går in i mikrofonen via något som rör den
     // (t.ex. en burk som hålls mot mikrofonen och som man knackar på). Luftljud som fingerknäpp och prat är
     // mest diskant och korta, så de stoppas av tre villkor:
-    //   1) lågbandets nivå (under ca 270 Hz) > inlärt flöde * factor + margin
-    //   2) bas/diskant-kvoten >= minRatio
-    //   3) villkoren håller i minHits färska ljudblock i rad (ca 32 ms per block)
-    // Alla tre går att ställa från dashboarden: sensitivity, margin, ratio, hits.
-    static float factor = 2.5f;
-    static float margin = 80.0f;
-    static float minRatio = 2.5f;
+    //   1) nivån > inlärt bakgrundsljud * factor + margin (kandidatgräns, samma som i träningen)
+    //   2) AI:n (logistisk regression på ljudfingeravtrycket, tränad med train.py) säger burk: p > aiProb
+    //   3) båda håller i minHits färska ljudblock i rad (ca 32 ms per block)
+    // Går att ställa från dashboarden: sensitivity, margin, aiprob, hits.
+    static float factor = 2.0f;
+    static float margin = 40.0f;
+    static float aiProb = 0.5f;
+    static float lastAi = 0;
+    // Från train.py (data/inspelning_20261212_152227.csv). Ordning: 8 bandformer (band - medel), medelband,
+    // log10(level+1), log10(ratio+0.01), sharpness.
+    static const float aiW[12] = {1.51810f, 1.79997f, 3.11978f, -3.72033f, -1.69257f, 2.37176f, 1.92990f, -0.72764f, 1.90852f, -0.06089f, 1.84931f, 2.36032f};
+    static const float aiB = -22.31632f;
     static int minHits = 2;
     static int hits = 0;
     static float lastSlice = 0, lastChunk = 0, lastCrest = 0, lastHigh = 0, lastRatio = 0;
@@ -64,6 +69,13 @@ code:
       }
     }
     static int lastN = 0;
+    static float aiScore() {
+      float mean = 0; for (int i = 0; i < 8; i++) mean += bands[i]; mean /= 8;
+      float z = aiB;
+      for (int i = 0; i < 8; i++) z += aiW[i] * (bands[i] - mean);
+      z += aiW[8] * mean + aiW[9] * log10f(lastSlice + 1) + aiW[10] * log10f(lastRatio + 0.01f) + aiW[11] * lastCrest;
+      return 1.0f / (1.0f + expf(-z));
+    }
 
     static void startCalibration() {
       calibrating = true; calStart = millis(); calSum = 0; calN = 0;
@@ -135,7 +147,7 @@ code:
       st7735_tft.display();
     }
     static void printSettings() {
-      Serial.printf("{\"type\":\"settings\",\"payload\":{\"factor\":%.2f,\"margin\":%.0f,\"ratio\":%.2f,\"hits\":%d,\"flash_ms\":%u}}\n", factor, margin, minRatio, minHits, (unsigned)flashMs);
+      Serial.printf("{\"type\":\"settings\",\"payload\":{\"factor\":%.2f,\"margin\":%.0f,\"aiprob\":%.2f,\"hits\":%d,\"flash_ms\":%u}}\n", factor, margin, aiProb, minHits, (unsigned)flashMs);
     }
   setup: |
     st7735_tft.setRotation(2);
@@ -146,7 +158,7 @@ code:
     // kommandon från dashboarden
     if (atech_action == "calibrate") { startCalibration(); setLights(); atechDone(); }
     else if (atech_action == "sensitivity") { float f = atech_value.toFloat(); if (f >= 1.2f && f <= 30.0f) factor = f; printSettings(); atechDone(); }
-    else if (atech_action == "ratio") { float r = atech_value.toFloat(); if (r >= 0 && r <= 50) minRatio = r; printSettings(); atechDone(); }
+    else if (atech_action == "aiprob") { float r = atech_value.toFloat(); if (r > 0 && r < 1) aiProb = r; printSettings(); atechDone(); }
     else if (atech_action == "hits") { int h = atech_value.toInt(); if (h >= 1 && h <= 10) minHits = h; printSettings(); atechDone(); }
     else if (atech_action == "settings") { printSettings(); atechDone(); }
     else if (atech_action == "margin") { float m = atech_value.toFloat(); if (m >= 0 && m <= 20000) margin = m; printSettings(); atechDone(); }
@@ -189,14 +201,16 @@ code:
         } else if (!isnan(flowLevel)) {
           // fingeravtryck för träning: alla block som sticker upp lite, plus vart 16:e block som tyst-exempel
           blockNo++;
-          if (streaming && (lastSlice > flowLevel * 2.0f + 40.0f || blockNo % 16 == 0)) {
-            computeBands(lastN);
-            Serial.printf("{\"type\":\"features\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"sharpness\":%.2f,\"flow_level\":%.0f,\"b\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]}}\n",
-                          lastSlice, lastChunk, lastHigh, lastRatio, lastCrest, flowLevel,
+          float thr = threshold();
+          bool candidate = lastSlice > thr;
+          lastAi = 0;
+          if (candidate || (streaming && blockNo % 16 == 0)) { computeBands(lastN); if (candidate) lastAi = aiScore(); }
+          if (streaming && (candidate || blockNo % 16 == 0)) {
+            Serial.printf("{\"type\":\"features\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"sharpness\":%.2f,\"flow_level\":%.0f,\"ai\":%.2f,\"b\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]}}\n",
+                          lastSlice, lastChunk, lastHigh, lastRatio, lastCrest, flowLevel, lastAi,
                           bands[0], bands[1], bands[2], bands[3], bands[4], bands[5], bands[6], bands[7]);
           }
-          float thr = threshold();
-          bool hit = lastSlice > thr && lastRatio >= minRatio;
+          bool hit = candidate && lastAi > aiProb;
           hits = hit ? hits + 1 : 0;
           eventLoud = hits >= minHits || (detected && hit);
           if (eventLoud) {
@@ -206,8 +220,8 @@ code:
               bool tap = lastCrest >= 1.8f;
               if (tap) tapCount++;
               stateChanged = true;
-              Serial.printf("{\"type\":\"tap_detected\",\"payload\":{\"kind\":\"%s\",\"level\":%.0f,\"flow_level\":%.0f,\"threshold\":%.0f,\"sharpness\":%.2f,\"ratio\":%.2f,\"count\":%u}}\n",
-                            tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, lastRatio, (unsigned)eventCount);
+              Serial.printf("{\"type\":\"tap_detected\",\"payload\":{\"kind\":\"%s\",\"level\":%.0f,\"flow_level\":%.0f,\"threshold\":%.0f,\"sharpness\":%.2f,\"ratio\":%.2f,\"ai\":%.2f,\"count\":%u}}\n",
+                            tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, lastRatio, lastAi, (unsigned)eventCount);
             }
             if (now - eventStartMs > 10000) flowLevel = flowLevel * 0.98f + lastChunk * 0.02f;
           } else if (lastChunk < flowLevel * 2.0f) {
@@ -226,8 +240,8 @@ code:
       if (stateChanged) setLights();
       if (reportTimer.ready(100) && streaming) {
         float thr2 = threshold();
-        Serial.printf("{\"type\":\"tube_sound\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"sharpness\":%.2f,\"flow_level\":%s,\"threshold\":%s,\"detected\":%s}}\n",
-                      lastSlice, lastChunk, lastHigh, lastRatio, lastCrest,
+        Serial.printf("{\"type\":\"tube_sound\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"ai\":%.2f,\"sharpness\":%.2f,\"flow_level\":%s,\"threshold\":%s,\"detected\":%s}}\n",
+                      lastSlice, lastChunk, lastHigh, lastRatio, lastAi, lastCrest,
                       isnan(flowLevel) ? "null" : String((int)flowLevel).c_str(),
                       isnan(thr2) ? "null" : String((int)thr2).c_str(),
                       detected ? "true" : "false");
