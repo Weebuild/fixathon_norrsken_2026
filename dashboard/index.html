@@ -123,6 +123,33 @@
   .auto { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .lbl.loc { border-color: #dc3c3d; color: #fff; background: rgba(70,16,16,.88); font-size: 10.5px; }
   #nResult b { color: var(--text-primary); }
+  /* Live-kort: speglar Atech-kortet i realtid */
+  #liveCard { border-color: #2f4a66; }
+  #liveCard .lhead { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 6px; }
+  .lstate { font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 6px; color: #111; background: #555; transition: background .15s; }
+  .lstate.peer { background: #c040ff; color: #fff; }
+  .bpanel { border-left: 3px solid var(--bc); padding: 6px 0 6px 8px; margin-bottom: 8px; border-radius: 4px; }
+  .bpanel .lcanvas { width: 100%; height: 90px; display: block; border-radius: 6px; background: #121315; cursor: pointer; }
+  .bpanel .bscreen { width: 60px; height: 120px; border: 2px solid #3a3d44; border-radius: 4px; background: #000; }
+  .bpanel .lrow { grid-template-columns: 64px 1fr; }
+  .btitle { color: var(--bc); font-size: 12.5px; }
+  .pipeinfo { background: #1b1c1f; border-radius: 6px; padding: 6px 8px; font-size: 12px; color: var(--text-primary); }
+  .lstate.ok { background: #0aac23; } .lstate.tap { background: #dc3c3d; color: #fff; } .lstate.learn { background: #fbb315; } .lstate.off { background: #3a3d44; color: var(--text-secondary); }
+  #liveCanvas { width: 100%; height: 130px; display: block; border-radius: 6px; background: #121315; }
+  .lrow { display: grid; grid-template-columns: 84px 1fr; gap: 10px; margin-top: 8px; align-items: start; }
+  #boardScreen { width: 80px; height: 160px; border: 2px solid #3a3d44; border-radius: 4px; image-rendering: pixelated; background: #000; }
+  .lgrid { display: grid; grid-template-columns: repeat(3, 16px); gap: 4px; }
+  .lgrid i { width: 16px; height: 16px; border-radius: 4px; background: #222; transition: background .12s, box-shadow .12s; }
+  .lbtn { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #555; background: #222; transition: background .12s, box-shadow .12s, transform .08s; }
+  .lbtn.press { transform: scale(.82); }
+  .lhw { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .lhw .note { display: block; margin-bottom: 3px; }
+  .lvals { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; }
+  .lvals b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .lctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+  .lctl input[type=range] { width: 110px; }
+  .flashpulse { animation: fp .5s ease-out; }
+  @keyframes fp { from { box-shadow: 0 0 0 3px #dc3c3d; } to { box-shadow: 0 0 0 0 transparent; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -158,6 +185,17 @@
   </section>
 
   <aside>
+    <div class="card" id="liveCard">
+      <div class="lhead"><h2>Live från Atech-korten</h2><span class="note">samma rörsystem</span></div>
+      <div class="note" style="margin-bottom:6px"><span style="color:#5fd0ff">━ kort A</span> · <span style="color:#c792ff">━ kort B</span> · <span style="color:#fbb315">┅ larmgräns</span> · <span style="color:#9c9c9c">━ inlärt flöde</span> · rött = kortet hörde ljud, lila = väckt av det andra kortet</div>
+      <div id="boardPanels"></div>
+      <div class="note pipeinfo" id="pipeInfo">När ett kort hör ett knack larmar det andra kortet också.</div>
+      <div class="lctl">
+        <label>Känslighet (båda) <input type="range" id="lSens" min="1.2" max="10" step="0.1" value="3"> <span id="lSensV">3,0</span></label>
+        <button id="btnResetCnt">Nollställ räknare</button>
+      </div>
+    </div>
+
     <div class="card save" id="saveCard">
       <h2>Vattenbesparing</h2>
       <div class="note">Prognos för LTH-campus per år</div>
@@ -289,7 +327,7 @@ const CY = { fv: -1.6, kyla: -2.2, kv: -2.0, sp: -2.2, spill: -3.6, dag: -3.2, g
 const CAMPUS_FV_NODES = [
   { id: 'S1', name: 'Ventilkammare Nord', pos: [-40, 0] },
   { id: 'S2', name: 'Korsning E/M', pos: [0, 0], live: true },
-  { id: 'S3', name: 'Korsning Väst', pos: [45, 0] },
+  { id: 'S3', name: 'Korsning Väst', pos: [45, 0], live: true },
   { id: 'S4', name: 'Grenpunkt E-huset', pos: [-20, -28] },
   { id: 'S5', name: 'Grenpunkt M-huset', pos: [25, -28] },
   { id: 'S6', name: 'Grenpunkt Kemicentrum', pos: [20, 30] },
@@ -313,7 +351,7 @@ const CAMPUS_SENSORS = [
 const BUILDING_SENSORS = [
   { id: 'B1', sys: 'fv', name: 'Primärsida, inkommande fjärrvärme', pos3: [-28, 0.2, -8.5], temp: 85, desc: 'Vid energimätaren där fjärrvärmen kommer in i huset.' },
   { id: 'B2', sys: 'fv', name: 'Undercentral, golv vid värmeväxlare', pos3: [-10, -3.6, -3.6], temp: 26, hum: 38, live: true, desc: 'Golvsensor i undercentralen: fukt och ljud från värmeväxlare, pumpar och golvbrunn.' },
-  { id: 'B3', sys: 'fv', name: 'Radiatorstam, plan 1', pos3: [-17, 0.6, -11], temp: 55, desc: 'Radiatorkretsen VS1 där stammen grenar ut på plan 1.' },
+  { id: 'B3', sys: 'fv', live: true, name: 'Radiatorstam, plan 1', pos3: [-17, 0.6, -11], temp: 55, desc: 'Radiatorkretsen VS1 där stammen grenar ut på plan 1.' },
   { id: 'B4', sys: 'fv', name: 'Radiatorslinga, plan 3', pos3: [6, 8.6, -11], temp: 52, desc: 'Radiatorkretsen VS1 längs ytterväggen på plan 3.' },
   { id: 'B5', sys: 'fv', name: 'Fläktrum, värmebatteri LB01', pos3: [4.6, 13.2, 3.4], temp: 60, desc: 'Ventilationskretsen VS2 vid aggregatets värmebatteri på taket.' },
   { id: 'B6', sys: 'vv', name: 'Installationsschakt plan 2 (VV, VVC, KV)', pos3: [-4.7, 5.8, 6.5], temp: 56, desc: 'Schaktet där varmvatten, cirkulation och kallvatten går upp genom huset.' },
@@ -372,8 +410,8 @@ function scoreRisk(s) {
 function tick() {
   const now = Date.now();
   for (const s of sensors) {
-    const useLive = s.id === liveIdFor(mode) && liveConnected && now - s.lastLive < 3000;
-    const r = useLive ? { ...simulate(s), ...liveValues } : simulate(s);
+    const lb = boardForSensor(s.id), useLive = isLive(lb) && now - s.lastLive < 3000;
+    const r = useLive ? { ...simulate(s), ...lb.values } : simulate(s);
     s.cur = r;
     push(s.hist.t, now);
     for (const k of ['temp', 'noise', 'hum', 'vib']) push(s.hist[k], r[k]);
@@ -382,7 +420,7 @@ function tick() {
     const st = statusOf(s.risk);
     if (st.key !== s.statusKey) {
       if (s.statusKey && STATUS.indexOf(st) > STATUS.findIndex(x => x.key === s.statusKey) && st.key !== 'good') logAlert(s, st);
-      if (s.id === liveIdFor(mode) && liveConnected) boardStatus(st.key);
+      if (lb?.connected) boardStatus(lb, st.key);
       s.statusKey = st.key;
     }
     // vattenbokföring: verkligt flöde (simulerat), AI-uppskattat flöde, tider
@@ -418,12 +456,12 @@ function valvePolicy(s) {
 function closeValve(s, how) {
   s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0; s.closedBy = how;
   logNote(s, how === 'auto' ? 'Zonventil stängd automatiskt' : how === 'confirmed' ? 'Avstängning bekräftad av drift' : 'Ventil stängd manuellt', '#338ced', '■');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
+  moveValve(s, 1);
 }
 function openValve(s) {
   s.valveClosed = false; s.closedAt = null; s.critAt = null; s.proposedAt = null; s.closedBy = null;
   logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
+  moveValve(s, -1);
 }
 function pickLoc(s) {
   const view = VIEWS[s.mode];
@@ -494,73 +532,107 @@ function tickMeters() {
 const fmtNum = (v, d = 0) => Number(v).toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtL = v => v >= 1e6 ? `${fmtNum(v / 1e6, 1)} miljoner` : fmtNum(v, v < 100 ? 1 : 0);
 
-/* =================== Atech-kort via Web Serial =================== */
-let liveConnected = false; const liveValues = {};
-const rawlog = document.getElementById('rawlog'); const rawLines = [];
-function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.shift(); rawlog.textContent = rawLines.join('\n'); rawlog.scrollTop = 1e9; }
-// Atech-protokoll och event-nycklar: se docs/integrationsguide.md. Firmware: firmware/lacksensor.
-let serialWriter = null;
-// Instansnamn för actions (neopixel_fill, valve_speed, spk_play_rtttl). Uppdateras från kortets boot-rad.
-const INST = { neopixel: 'neopixel', dc_motor: 'valve', speaker: 'spk' };
+/* =================== Atech-kort via Web Serial (ett eller två kort) =================== */
+// Två kort på samma rörsystem: kort A sitter vid S2/B2, kort B vid S3/B3. Varje kort har en egen USB-kabel
+// och en egen Web Serial-port. När ett kort hör ett knack skickar dashboarden "peer_alert" till det andra
+// kortet, som då larmar (lila) på sin skärm och LED-grid. Hör båda korten ljudet jämförs vem som hörde först
+// och starkast, och dashboarden visar vilket kort ljudkällan ligger närmast.
+// Protokoll: Atech-standard {"type":"event",...} och main.cpp:s egna rader, se docs/integrationsguide.md.
+const LIVE_IDS = { A: { campus: 'S2', building: 'B2' }, B: { campus: 'S3', building: 'B3' } };
+const LIVE_TYPES = new Set(['tube_sound', 'tap_detected', 'tap_ended', 'calibration', 'settings', 'button', 'peer_alert']);
+const LED = { good: { r: 0, g: 60, b: 0 }, warning: { r: 120, g: 80, b: 0 }, serious: { r: 170, g: 50, b: 0 }, critical: { r: 255, g: 0, b: 0 } };
 // Klämventilen (cad/): kammen ska vridas ett halvt varv. Kalibrera med `atech send valve_speed 150` + `atech send valve_stop`.
 const VALVE_SPEED = 150, VALVE_MS = 1200;
-function handleEvent(msg) {
-  // Atech-kortet skickar {"type":"event","payload":{"event_type","key","value","source"}}; ack-rader ignoreras.
-  // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions (se INST).
-  if (msg.type === 'boot') { for (const m of msg.payload?.modules ?? []) if (m.module in INST) INST[m.module] = m.instance; return; }
-  if (msg.type === 'ack') { ackNext(); return; }
+function makeBoard(name, color) {
+  return {
+    name, color, port: null, writer: null, connected: false, fake: false,
+    queue: [], busy: null, inst: { neopixel: 'neopixel', dc_motor: 'valve', speaker: 'spk' }, values: {},
+    pts: [], win: 20000, last: null, detected: false, calibrating: false, flow: null, thr: null,
+    taps: 0, events: 0, hum: null, temp: null, lastAt: 0, rate: 0, rateN: 0, rateT: 0, btnAt: 0,
+    peerAt: 0, peerFrom: null, detAt: 0, detLevel: 0, hiS: 0, lastDraw: 0, el: {},
+    sim: { timer: null, flow: 300, factor: 3, margin: 40, burst: 0, calUntil: 0, count: 0, det: false, lastLoud: 0 },
+    active() { return Date.now() - this.lastAt < 1500; },
+    peer() { return Date.now() - this.peerAt < 1500; },
+  };
+}
+const BOARDS = [makeBoard('A', '#5fd0ff'), makeBoard('B', '#c792ff')];
+const sensorIdFor = (b, m = mode) => LIVE_IDS[b.name][m];
+const boardForSensor = id => BOARDS.find(b => sensorIdFor(b) === id);
+const isLive = b => b && (b.connected || b.fake);
+let liveConnected = false;   // minst ett kort är anslutet via USB
+const updateLiveFlag = () => { liveConnected = BOARDS.some(b => b.connected); };
+
+const rawlog = document.getElementById('rawlog'); const rawLines = [];
+function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.shift(); rawlog.textContent = rawLines.join('\n'); rawlog.scrollTop = 1e9; }
+
+function handleEvent(b, msg) {
+  // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions.
+  if (msg.type === 'boot') { for (const m of msg.payload?.modules ?? []) if (m.module in b.inst) b.inst[m.module] = m.instance; return; }
+  if (msg.type === 'ack') { ackNext(b); return; }
+  if (LIVE_TYPES.has(msg.type)) { liveBoardMsg(b, msg); return; }
   if (msg.type && msg.type !== 'event') return;
   const ev = msg.payload ?? msg;
-  const s = sensorById[liveIdFor(mode)];
+  liveStdEvent(b, ev);
+  const s = sensorById[sensorIdFor(b)];
   const key = String(ev.key ?? ev.event_type ?? '').toLowerCase();
-  const val = ev.value;
+  const val = ev.value, V = b.values;
   const num = typeof val === 'number' ? val : parseFloat(val);
   if (val && typeof val === 'object') {
-    if ('temperature' in val) liveValues.temp = +val.temperature;
-    if ('humidity' in val) liveValues.hum = +val.humidity;
+    if ('temperature' in val) V.temp = +val.temperature;
+    if ('humidity' in val) V.hum = +val.humidity;
     const ax = val.x ?? val.ax, ay = val.y ?? val.ay, az = val.z ?? val.az;
-    if (ax !== undefined) liveValues.vib = Math.abs(Math.hypot(+ax, +ay || 0, +az || 0) - 1);
+    if (ax !== undefined) V.vib = Math.abs(Math.hypot(+ax, +ay || 0, +az || 0) - 1);
   } else if (!Number.isNaN(num)) {
-    if (/tilt|orientation|shake/.test(key)) { /* lutning/läge är inte vibration; imu_vibration används i stället */ }
-    else if (/mic|level|sound|audio/.test(key)) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
-    else if (/hum/.test(key)) liveValues.hum = num;
-    else if (/temp|aht/.test(key)) liveValues.temp = num;
-    else if (/accel|imu|icm|orient|gyro|vib|shake/.test(key)) liveValues.vib = Math.abs(num);
+    if (/tilt|orientation|shake/.test(key)) { /* lutning/läge är inte vibration */ }
+    else if (/mic|level|sound|audio/.test(key)) V.noise = 20 * Math.log10(Math.max(num, 1));
+    else if (/hum/.test(key)) V.hum = num;
+    else if (/temp|aht/.test(key)) V.temp = num;
+    else if (/accel|imu|icm|orient|gyro|vib|shake/.test(key)) V.vib = Math.abs(num);
   }
-  s.lastLive = Date.now();
+  if (s) s.lastLive = Date.now();
 }
-// Actions köas: nästa skickas först när kortet svarat med en ack (eller efter 600 ms).
-const actionQueue = []; let actionBusy = null;
-function sendAction(key, value) {
+// Actions köas per kort: nästa skickas först när kortet svarat med en ack (eller efter 600 ms).
+function sendAction(b, key, value) {
+  if (!b.connected) return;
   const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
-  actionQueue.push(JSON.stringify({ action: key, value: v }));
-  pumpActions();
+  b.queue.push(JSON.stringify({ action: key, value: v }));
+  pumpActions(b);
 }
-function pumpActions() {
-  if (actionBusy || !actionQueue.length) return;
-  const line = actionQueue.shift();
-  logRaw('→ ' + line);
-  if (!serialWriter) return pumpActions();
-  serialWriter.write(line + '\n').catch(e => logRaw('Fel vid sändning: ' + e.message));
-  actionBusy = setTimeout(ackNext, 600);
+function pumpActions(b) {
+  if (b.busy || !b.queue.length) return;
+  const line = b.queue.shift();
+  logRaw(`${b.name} → ${line}`);
+  if (!b.writer) return pumpActions(b);
+  b.writer.write(line + '\n').catch(e => logRaw(`${b.name} fel vid sändning: ${e.message}`));
+  b.busy = setTimeout(() => ackNext(b), 600);
 }
-function ackNext() { clearTimeout(actionBusy); actionBusy = null; pumpActions(); }
-const LED = { good: { r: 0, g: 60, b: 0 }, warning: { r: 120, g: 80, b: 0 }, serious: { r: 170, g: 50, b: 0 }, critical: { r: 255, g: 0, b: 0 } };
-function boardStatus(key) {
-  sendAction(`${INST.neopixel}_fill`, LED[key]);
-  if (key === 'critical') sendAction(`${INST.speaker}_play_rtttl`, 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
+function ackNext(b) { clearTimeout(b.busy); b.busy = null; pumpActions(b); }
+function boardStatus(b, key) {
+  sendAction(b, `${b.inst.neopixel}_fill`, LED[key]);
+  if (key === 'critical') sendAction(b, `${b.inst.speaker}_play_rtttl`, 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
 }
-async function connectSerial() {
+function moveValve(s, dir) {
+  const b = boardForSensor(s.id);
+  if (!b?.connected) return;
+  sendAction(b, `${b.inst.dc_motor}_speed`, dir * VALVE_SPEED);
+  setTimeout(() => sendAction(b, `${b.inst.dc_motor}_stop`), VALVE_MS);
+}
+async function connectSerial(b) {
   if (!('serial' in navigator)) { alert('Web Serial kräver Chrome eller Edge.'); return; }
+  if (b.connected) return;
+  if (b.fake) toggleFake(b);
   try {
+    // Webbläsaren frågar vilken port: välj en annan USB-port än det andra kortet.
     const port = await navigator.serial.requestPort();
+    if (BOARDS.some(o => o !== b && o.port === port)) { logRaw(`Den porten används redan av kort ${BOARDS.find(o => o.port === port).name}.`); return; }
     await port.open({ baudRate: 115200 });
-    liveConnected = true;
+    Object.assign(b, { port, connected: true, pts: [] });
+    updateLiveFlag();
     const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(() => {});
-    serialWriter = enc.writable.getWriter();
-    resetSensor(sensorById[liveIdFor(mode)]);
+    b.writer = enc.writable.getWriter();
+    resetSensor(sensorById[sensorIdFor(b)]);
     setLiveChip();
-    sendAction(`${INST.speaker}_set_volume`, 0.4); boardStatus('good');
+    sendAction(b, `${b.inst.speaker}_set_volume`, 0.4); boardStatus(b, 'good');
     const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     while (true) {
@@ -571,20 +643,250 @@ async function connectSerial() {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line) continue;
-        logRaw(line);
-        try { handleEvent(JSON.parse(line)); } catch { /* inte JSON */ }
+        if (!line.includes('"tube_sound"')) logRaw(`${b.name}: ${line}`);   // 10 rader/s skulle dränka loggen
+        try { handleEvent(b, JSON.parse(line)); } catch { /* inte JSON */ }
       }
     }
-  } catch (e) { logRaw('Fel: ' + e.message); }
-  liveConnected = false; serialWriter = null; actionQueue.length = 0; ackNext(); setLiveChip();
+  } catch (e) { logRaw(`Kort ${b.name}: ${e.message}`); }
+  try { await b.port?.close(); } catch { /* redan stängd */ }
+  Object.assign(b, { connected: false, writer: null, port: null }); b.queue.length = 0; ackNext(b);
+  updateLiveFlag(); setLiveChip();
 }
 function setLiveChip() {
-  document.getElementById('chipLive').classList.toggle('on', liveConnected);
-  document.getElementById('chipLiveText').textContent = liveConnected ? `Atech-kort: live på ${liveIdFor(mode)}` : 'Atech-kort: ej anslutet';
+  const on = BOARDS.filter(b => b.connected);
+  document.getElementById('chipLive').classList.toggle('on', on.length > 0);
+  document.getElementById('chipLiveText').textContent = on.length
+    ? 'Atech: ' + on.map(b => `${b.name} på ${sensorIdFor(b)}`).join(' · ')
+    : 'Atech-kort: ej anslutet';
+  const next = BOARDS.find(b => !b.connected);
+  document.getElementById('btnConnect').textContent = next ? `Anslut kort ${next.name}` : 'Två kort anslutna';
+  document.getElementById('btnConnect').disabled = !next;
+  for (const b of BOARDS) if (b.el.conn) {
+    b.el.conn.textContent = b.connected ? 'Ansluten' : 'Anslut USB';
+    b.el.conn.disabled = b.connected;
+    b.el.title.textContent = `Kort ${b.name} · ${sensorIdFor(b)}`;
+  }
 }
 function resetSensor(s) {
   for (const k in s.hist) s.hist[k] = [];
   Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null });
+}
+
+/* =================== Live-kort: kortens egen ljuddetektor (main.cpp) =================== */
+// main.cpp skickar: tube_sound (var 100 ms), tap_detected / tap_ended, calibration, settings, button, peer_alert.
+// Allt ritas varje bildruta (requestAnimationFrame).
+function liveBoardMsg(b, msg) {
+  const p = msg.payload ?? {}, now = Date.now();
+  b.lastAt = now;
+  const s = sensorById[sensorIdFor(b)];
+  switch (msg.type) {
+    case 'tube_sound': {
+      b.last = p; b.detected = !!p.detected;
+      if (p.flow_level != null) b.flow = +p.flow_level;
+      if (p.threshold != null) b.thr = +p.threshold;
+      b.pts.push({ t: now, v: +p.level || 0, thr: b.thr, flow: b.flow, det: b.detected, peer: b.peer() });
+      while (b.pts.length && now - b.pts[0].t > b.win + 1000) b.pts.shift();
+      b.rateN++;
+      b.values.noise = 20 * Math.log10(Math.max(+p.chunk || +p.level || 1, 1));   // AI-modellen: rörets ljudnivå (dB)
+      if (s) s.lastLive = now;
+      break;
+    }
+    case 'tap_detected':
+      b.detected = true; b.events = p.count ?? b.events + 1; if (p.kind === 'tap') b.taps++;
+      b.detAt = now; b.detLevel = +p.level || 0;
+      if (s) logNote(s, `Kort ${b.name}: ${p.kind === 'tap' ? `knack i röret (skärpa ${(+p.sharpness || 0).toFixed(1)})` : 'ovanligt ljud i röret'}`, '#dc3c3d', '♪');
+      flash(b.el.panel);
+      relayToPeers(b);
+      scheduleLocate(now);
+      break;
+    case 'tap_ended': b.detected = false; break;
+    case 'calibration':
+      b.calibrating = p.state === 'started';
+      if (p.state === 'started') { b.btnAt = now; b.pts.length = 0; }
+      if (p.state === 'done') { b.flow = +p.flow_level; b.thr = +p.threshold; if (s) logNote(s, `Kort ${b.name} har lärt sig flödet (${b.flow.toFixed(0)}), larmgräns ${b.thr.toFixed(0)}`, '#338ced', '✓'); }
+      break;
+    case 'settings': if (p.factor) { lSens.value = p.factor; lSensV.textContent = fmtNum(p.factor, 1); } break;
+    case 'button': b.btnAt = now; break;
+    case 'peer_alert': b.peerAt = now; b.peerFrom = p.from ?? b.peerFrom; break;   // kortet bekräftar att det larmar
+  }
+}
+// Ett kort hörde något: väck alla andra kort på samma rörsystem.
+function relayToPeers(src) {
+  for (const o of BOARDS) {
+    if (o === src || !isLive(o) || Date.now() - o.detAt < 1000) continue;   // kortet hörde redan ljudet självt
+    o.peerAt = Date.now(); o.peerFrom = src.name; flash(o.el.panel);
+    if (o.connected) sendAction(o, 'peer_alert', src.name);
+  }
+}
+// Hörde båda korten samma ljud? Jämför vem som hörde först och starkast.
+let locateTimer = null;
+function scheduleLocate(t0) {
+  if (locateTimer) return;
+  locateTimer = setTimeout(() => {
+    locateTimer = null;
+    const live = BOARDS.filter(isLive);
+    const heard = live.filter(b => Math.abs(b.detAt - t0) < 600);
+    const el = document.getElementById('pipeInfo');
+    if (live.length < 2) { el.innerHTML = 'Anslut ett andra kort för att jämföra var ljudet kom ifrån.'; return; }
+    if (heard.length === 1) {
+      const h = heard[0], o = live.find(b => b !== h);
+      el.innerHTML = `<b style="color:${h.color}">Bara kort ${h.name} hörde ljudet.</b> Källan ligger nära ${h.name} (${sensorIdFor(h)}). Kort ${o.name} väcktes av dashboarden.`;
+      return;
+    }
+    heard.sort((x, y) => x.detAt - y.detAt);
+    const [f, s2] = heard, dt = s2.detAt - f.detAt;
+    const loud = heard.reduce((x, y) => (y.detLevel > x.detLevel ? y : x));
+    const ratio = Math.max(f.detLevel, s2.detLevel) / Math.max(1, Math.min(f.detLevel, s2.detLevel));
+    el.innerHTML = `Båda korten hörde ljudet. <b style="color:${loud.color}">Källan ligger närmast kort ${loud.name}</b> `
+      + `(ljudet var ${fmtNum(ratio, 1)}× starkare där${f === loud && dt > 0 ? ' och nådde det först' : ''}).`;
+  }, 500);
+}
+function flash(el) { if (!el) return; el.classList.remove('flashpulse'); void el.offsetWidth; el.classList.add('flashpulse'); }
+// Atech-standardevents (aht20, button) som också ska synas på live-kortet
+function liveStdEvent(b, ev) {
+  const key = String(ev.key ?? '').toLowerCase(), v = ev.value;
+  if (/hum/.test(key)) b.hum = +v;
+  else if (/temp/.test(key)) b.temp = +v;
+  else if (/^button|_button$|btn/.test(key) && +v === 1) b.btnAt = Date.now();
+  if (v && typeof v === 'object') { if ('humidity' in v) b.hum = +v.humidity; if ('temperature' in v) b.temp = +v.temperature; }
+  if (key) b.lastAt = Date.now();
+}
+
+// Bygg en panel per kort
+const lSens = document.getElementById('lSens'), lSensV = document.getElementById('lSensV');
+for (const b of BOARDS) {
+  const d = document.createElement('div'); d.className = 'bpanel'; d.style.setProperty('--bc', b.color);
+  d.innerHTML = `
+    <div class="lhead"><b class="btitle"></b><span class="lstate off">EJ ANSLUTET</span></div>
+    <canvas class="lcanvas" title="Demo: klicka för att knacka på röret vid det här kortet"></canvas>
+    <div class="lrow">
+      <canvas class="bscreen" width="80" height="160"></canvas>
+      <div>
+        <div class="lhw"><div class="lgrid"></div><div class="lbtn"></div></div>
+        <div class="lvals">
+          <span class="note">Ljud</span><b data-v="level">–</b>
+          <span class="note">Knack / ljud</span><b data-v="count">–</b>
+          <span class="note">Fukt</span><b data-v="hum">–</b>
+          <span class="note">Datatakt</span><b data-v="rate">–</b>
+        </div>
+        <div class="lctl"><button data-a="conn">Anslut USB</button><button data-a="cal">Kalibrera</button><button data-a="fake">Demo</button></div>
+      </div>
+    </div>`;
+  document.getElementById('boardPanels').appendChild(d);
+  const q = sel => d.querySelector(sel);
+  b.el = { panel: d, title: q('.btitle'), state: q('.lstate'), canvas: q('.lcanvas'), screen: q('.bscreen'), grid: q('.lgrid'), btn: q('.lbtn'),
+    conn: q('[data-a=conn]'), fake: q('[data-a=fake]'), v: Object.fromEntries([...d.querySelectorAll('[data-v]')].map(e => [e.dataset.v, e])) };
+  b.el.ctx = b.el.canvas.getContext('2d'); b.el.sctx = b.el.screen.getContext('2d');
+  for (let i = 0; i < 9; i++) b.el.grid.appendChild(document.createElement('i'));
+  b.el.conn.onclick = () => connectSerial(b);
+  q('[data-a=cal]').onclick = () => { b.btnAt = Date.now(); if (b.fake) simCalibrate(b); else sendAction(b, 'calibrate', ''); };
+  b.el.fake.onclick = () => toggleFake(b);
+  b.el.canvas.onclick = () => simTap(b);
+}
+lSens.oninput = () => { lSensV.textContent = fmtNum(+lSens.value, 1); };
+lSens.onchange = () => { for (const b of BOARDS) { if (b.fake) b.sim.factor = +lSens.value; else sendAction(b, 'sensitivity', String(lSens.value)); } };
+document.getElementById('btnResetCnt').onclick = () => { for (const b of BOARDS) { b.taps = 0; b.events = 0; sendAction(b, 'reset_count', ''); } };
+
+function drawLive() { const now = Date.now(); for (const b of BOARDS) drawBoard(b, now); }
+function drawBoard(b, now) {
+  if (now - b.rateT >= 1000) { b.rate = b.rateT ? b.rateN * 1000 / (now - b.rateT) : 0; b.rateN = 0; b.rateT = now; }
+  const on = b.active(), peer = b.peer() && !b.detected;
+  const [cls, txt] = !on ? ['off', b.connected ? 'VÄNTAR PÅ DATA' : 'EJ ANSLUTET'] : b.calibrating ? ['learn', 'LÄR SIG FLÖDET']
+    : b.detected ? ['tap', 'KNACK / LJUD!'] : peer ? ['peer', `LARM FRÅN ${b.peerFrom}`] : ['ok', 'FLÖDE OK'];
+  if (b.el.state.className !== 'lstate ' + cls) b.el.state.className = 'lstate ' + cls;
+  if (b.el.state.textContent !== txt) b.el.state.textContent = txt;
+  // lampor: speglar setLights() i main.cpp (lila = larm från det andra kortet)
+  const col = !on ? '#222' : b.calibrating ? '#ffa000' : b.detected ? '#ff2020' : peer ? '#d040ff' : null;
+  [...b.el.grid.children].forEach((c, i) => {
+    const bg = col ?? (i === 4 ? '#00b030' : '#1a1a1a');
+    c.style.background = bg; c.style.boxShadow = bg === '#222' || bg === '#1a1a1a' ? 'none' : `0 0 8px ${bg}`;
+  });
+  const bcol = col && col !== '#222' ? col : on ? '#00d040' : '#222';
+  b.el.btn.style.background = bcol; b.el.btn.style.boxShadow = on ? `0 0 10px ${bcol}` : 'none';
+  b.el.btn.classList.toggle('press', now - b.btnAt < 250);
+  const L = b.last;
+  b.el.v.level.textContent = L ? fmtNum(+L.level) : '–';
+  b.el.v.count.textContent = on || b.events ? `${b.taps} / ${b.events}` : '–';
+  b.el.v.hum.textContent = b.hum != null ? `${fmtNum(b.hum, 1)} %` : 'ingen sensor';
+  b.el.v.rate.textContent = on ? `${fmtNum(b.rate, 0)} rader/s` : '–';
+  drawChart(b, now);
+  if (now - b.lastDraw > 100) { b.lastDraw = now; drawScreenMirror(b, on, peer); }
+}
+function drawChart(b, now) {
+  const cv = b.el.canvas, W = cv.clientWidth, H = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = b.el.ctx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const pts = b.pts;
+  let hi = 100; for (const p of pts) hi = Math.max(hi, p.v, (p.thr ?? 0) * 1.15);
+  b.hiS = b.hiS ? b.hiS + (hi - b.hiS) * 0.08 : hi;
+  const top = b.hiS * 1.1;
+  const x = t => W - (now - t) / b.win * W, y = v => H - 4 - (v / top) * (H - 10);
+  c.strokeStyle = '#26282c'; c.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(0, H * i / 4); c.lineTo(W, H * i / 4); c.stroke(); }
+  for (let i = 1; i < pts.length; i++) {
+    if (!pts[i].det && !pts[i].peer) continue;
+    c.fillStyle = pts[i].det ? 'rgba(220,60,61,0.25)' : 'rgba(200,64,255,0.18)';
+    c.fillRect(x(pts[i - 1].t), 0, Math.max(1, x(pts[i].t) - x(pts[i - 1].t)), H);
+  }
+  const line = (key, color, dash, w) => {
+    c.beginPath(); c.setLineDash(dash); c.strokeStyle = color; c.lineWidth = w; let started = false;
+    for (const p of pts) { if (p[key] == null) continue; const X = x(p.t), Y = y(p[key]); started ? c.lineTo(X, Y) : c.moveTo(X, Y); started = true; }
+    c.stroke(); c.setLineDash([]);
+  };
+  line('flow', '#9c9c9c', [], 1.2);
+  line('thr', '#fbb315', [5, 4], 1.5);
+  c.shadowColor = b.color; c.shadowBlur = 6; line('v', b.color, [], 2); c.shadowBlur = 0;
+  if (pts.length) { const p = pts[pts.length - 1]; c.fillStyle = p.det ? '#ff4040' : b.color; c.beginPath(); c.arc(x(p.t), y(p.v), 3.5, 0, 7); c.fill(); }
+  else { c.fillStyle = '#9c9c9c'; c.font = '12px system-ui'; c.textAlign = 'center';
+    c.fillText(b.connected ? 'Väntar på tube_sound från kortet…' : `Anslut kort ${b.name} eller tryck "Demo"`, W / 2, H / 2); }
+}
+// Spegel av kortets 80x160-skärm (drawScreen() i main.cpp)
+function drawScreenMirror(b, on, peer) {
+  const c = b.el.sctx; c.fillStyle = '#000'; c.fillRect(0, 0, 80, 160);
+  if (!on) { c.fillStyle = '#444'; c.font = '9px monospace'; c.fillText('ingen data', 12, 82); return; }
+  const col = b.calibrating ? '#ffff00' : b.detected ? '#ff0000' : peer ? '#ff00ff' : '#00ff00';
+  c.fillStyle = col; c.fillRect(0, 0, 80, 26);
+  c.fillStyle = '#000'; c.font = 'bold 13px monospace';
+  c.fillText(b.calibrating ? 'LEARN..' : b.detected ? 'TAP!' : peer ? 'PIPE!' : 'FLOW OK', 4, 18);
+  c.font = '8px monospace'; c.fillStyle = '#fff'; c.fillText(peer ? `FROM ${b.peerFrom}` : 'LEVEL', 4, 41);
+  c.fillStyle = '#00ffff'; c.font = 'bold 14px monospace'; c.fillText(String(Math.round(+b.last?.level || 0)), 4, 60);
+  const full = b.thr ? b.thr * 2 : 3000, bw = Math.max(0, Math.min(72, (+b.last?.level || 0) / full * 72));
+  c.fillStyle = '#0000ff'; c.fillRect(4, 66, 72, 1);
+  c.fillStyle = b.detected ? '#ff0000' : '#00ff00'; c.fillRect(4, 68, bw, 10);
+  if (b.thr) { c.fillStyle = '#ffff00'; c.fillRect(40, 66, 2, 14); }
+  c.fillStyle = '#fff'; c.font = '8px monospace';
+  c.fillText('FLOW', 4, 95); c.fillText(b.flow == null ? '--' : String(Math.round(b.flow)), 4, 105);
+  c.fillText('TAPS', 4, 119); c.fillText(String(b.taps), 4, 129);
+  c.fillText('ALL EVENTS', 4, 143); c.fillText(String(b.events), 4, 153);
+}
+
+// Reservdemo: samma rader som main.cpp skulle skicka, 10 per sekund, per kort.
+// Klicka i ett korts graf = knack på röret vid det kortet. Det andra kortet hör det svagare och lite senare.
+function simCalibrate(b) { b.sim.calUntil = Date.now() + 2000; liveBoardMsg(b, { type: 'calibration', payload: { state: 'started' } }); }
+function simStep(b) {
+  const f = b.sim, now = Date.now(), level = f.flow * (1 + 0.15 * gauss()) + f.burst, thr = f.flow * f.factor + f.margin;
+  f.burst *= 0.55;
+  if (f.calUntil) {
+    if (now >= f.calUntil) { f.calUntil = 0; liveBoardMsg(b, { type: 'calibration', payload: { state: 'done', flow_level: f.flow, threshold: thr } }); }
+  } else if (level > thr) {
+    f.lastLoud = now;
+    if (!f.det) { f.det = true; f.count++; liveBoardMsg(b, { type: 'tap_detected', payload: { kind: 'tap', level, sharpness: 2.4, count: f.count } }); }
+  } else if (f.det && now - f.lastLoud > 400) { f.det = false; liveBoardMsg(b, { type: 'tap_ended', payload: {} }); }
+  liveBoardMsg(b, { type: 'tube_sound', payload: { level, chunk: level * 0.6, sharpness: f.det ? 2.4 : 1.1, flow_level: f.calUntil ? null : f.flow, threshold: f.calUntil ? null : thr, detected: f.det } });
+}
+function simTap(b) {
+  if (!b.fake) return;
+  const strength = 4 + Math.random() * 4;
+  b.sim.burst = b.sim.flow * strength;
+  for (const o of BOARDS) if (o !== b && o.fake) setTimeout(() => { o.sim.burst = o.sim.flow * strength * 0.45; }, 40);
+}
+function toggleFake(b) {
+  if (b.connected) return;
+  b.fake = !b.fake; b.el.fake.classList.toggle('primary', b.fake);
+  b.el.fake.textContent = b.fake ? 'Stoppa' : 'Demo';
+  clearInterval(b.sim.timer);
+  if (b.fake) { b.pts.length = 0; resetSensor(sensorById[sensorIdFor(b)]); simCalibrate(b); b.sim.timer = setInterval(() => simStep(b), 100); }
 }
 
 /* =================== Three.js-grund =================== */
@@ -976,6 +1278,11 @@ function animate() {
   }
   for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 6);
   for (const o of Object.values(view.locObjs ?? {})) o.sphere.scale.setScalar(1 + 0.3 * Math.sin(t * 7));
+  for (const b of BOARDS) {
+    const lo = view.sensorObjs[sensorIdFor(b)];
+    if (lo && b.active() && (b.detected || b.peer())) lo.body.scale.setScalar((b.detected ? 1.6 : 1.3) + 0.4 * Math.sin(t * 20));
+  }
+  drawLive();
   controls.update();
   renderer.render(view.scene, camera); labelRenderer.render(view.scene, camera);
 }
@@ -1136,7 +1443,7 @@ function setMode(m, instant = false) {
   controls.maxDistance = m === 'campus' ? 360 : 150; controls.minDistance = m === 'campus' ? 15 : 3;
   if (!instant) camera.position.set(...(m === 'campus' ? [40, 60, 70] : [-70, 40, 70]));
   flyTo(VIEWS[m].home, instant);
-  if (liveConnected) resetSensor(sensorById[liveIdFor(m)]);
+  for (const b of BOARDS) if (isLive(b)) resetSensor(sensorById[sensorIdFor(b, m)]);
   setLiveChip();
   renderLegend();
   buildSchematic();
@@ -1155,7 +1462,7 @@ function renderDetail() {
   const s = sensorById[selected[mode]], st = statusOf(s.risk);
   document.getElementById('dName').textContent = `${s.id} · ${s.name}`;
   document.getElementById('dSys').innerHTML = `<span class="sws">${SYS_KINDS[s.sys].map(k => `<span style="display:inline-block;width:14px;height:4px;border-radius:2px;background:${KIND[k].color}"></span>`).join(' ')}</span>${SYS[s.sys].label}`;
-  const liveTxt = s.id === liveIdFor(mode) ? (liveConnected ? ' Live-data från Atech-kortet.' : ' Kopplad till Atech-kortet, simulerar tills kortet är anslutet.') : ' Simulerad sensornod (samma hårdvara som live-noden).';
+  const sb = boardForSensor(s.id); const liveTxt = sb ? (isLive(sb) ? ' Live-data från Atech-kortet.' : ' Kopplad till Atech-kortet, simulerar tills kortet är anslutet.') : ' Simulerad sensornod (samma hårdvara som live-noden).';
   document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
   document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'kalibrerar…' : `${s.risk.toFixed(0)} %`;
   document.getElementById('dStatus').innerHTML = statusHTML(st);
@@ -1315,7 +1622,8 @@ document.getElementById('btnValve').onclick = () => { const s = sensorById[selec
 document.getElementById('btnHidden').onclick = () => { METERS[mode].hidden = !METERS[mode].hidden; updateUI(); };
 document.getElementById('autoShut').onchange = e => { autoShut = e.target.checked; };
 document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
-document.getElementById('btnConnect').onclick = connectSerial;
+document.getElementById('btnConnect').onclick = () => { const b = BOARDS.find(x => !x.connected); if (b) connectSerial(b); };
+setLiveChip();
 
 /* =================== Start =================== */
 // Demo-genvägar: #view=building visar Studiecentrum, #leak=B9 startar en läcka på B9 efter kalibreringen

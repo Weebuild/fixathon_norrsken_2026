@@ -57,6 +57,37 @@ Regler så att det fungerar i dashboarden:
 - Idéer om tid finns: en knapp som skickar `{"key":"button_leak_test"}` för demon, eller ett event
   `leak_local` när fukten stiger snabbt (enkel tröskel på kortet som backup till AI:n).
 
+## Ljuddetektorn i main.cpp (live-kortet i dashboarden)
+
+`main.cpp` (Elias) analyserar mikrofonen på kortet och skickar egna rader. Dashboardens kort
+"Live från Atech-kortet" läser dem och ritar varje bildruta, inte en gång per tick.
+
+| type | när | payload |
+|---|---|---|
+| `tube_sound` | var 100 ms | `level`, `chunk`, `sharpness`, `flow_level`, `threshold`, `detected` |
+| `tap_detected` / `tap_ended` | när ett knack/ljud börjar/slutar | `kind` (tap/sound), `level`, `count` … |
+| `calibration` | start / klar (knappen eller `calibrate`) | `state`, `flow_level`, `threshold` |
+| `button` | knapptryck | `pressed: true` |
+| `settings` | efter `sensitivity`/`margin`/`flash` | `factor`, `margin`, `flash_ms` |
+
+Kommandon från dashboarden: `calibrate`, `sensitivity <1.2–30>`, `reset_count` (knapparna under grafen).
+Fukt och temperatur visas på live-kortet så fort kortet skickar `aht20_humidity`/`aht20_temperature`
+(lägg till AHT20 i firmware). "Demo utan kort" kör samma rader simulerat; klicka i grafen för att knacka.
+
+## Två kort på samma rörsystem
+
+Dashboarden kan ha två Atech-kort anslutna samtidigt, med var sin USB-kabel. Klicka "Anslut kort A" och välj
+den första porten, sedan "Anslut kort B" och välj den andra. Kort A driver nod S2/B2 och kort B nod S3/B3.
+
+- När ett kort skickar `tap_detected` skickar dashboarden actionen `peer_alert` med kortets namn (`A` eller `B`)
+  till det andra kortet. `main.cpp` larmar då i 1,5 s: LED-griden och knappen lyser lila, skärmen visar
+  `PIPE!` och `FROM A`. Kortet bekräftar med raden `{"type":"peer_alert","payload":{"from":"A"}}`.
+- Hör båda korten samma ljud (inom 0,6 s) jämför dashboarden ljudnivåerna och visar vilket kort källan
+  ligger närmast. Hör bara ett kort ljudet ligger källan nära det kortet.
+- Båda korten kör samma `main.cpp`, och samma firmware kan flashas på båda.
+- "Demo" finns per kort. Med båda i demoläge betyder ett klick i ett korts graf ett knack vid det kortet.
+  Det andra kortet hör knacket svagare.
+
 ## För Martin och Armin (software)
 
 Dashboarden läser kortet i `connectSerial()` och `handleEvent()` i `dashboard/index.html`.

@@ -2,7 +2,6 @@
 #include "transport.h"
 #include "esp_system.h"
 #include <Wire.h>          // the shared driver library needs Wire on the include path
-#include "i2c_software.h"  // pulls the shared driver library into the dependency scan (no I2C part here)
 #include "pins.h"
 #include "modules/shared/atech_helpers.h"
 #include "modules/display/st7735_tft.h"
@@ -40,6 +39,12 @@ static bool calibrating = false;
 static uint32_t calStart = 0;
 static double calSum = 0;
 static uint32_t calN = 0;
+
+// Larm från ett annat kort på samma rörsystem (dashboarden skickar actionen "peer_alert" med kortets namn)
+static uint32_t peerUntil = 0;
+static char peerFrom[8] = "";
+static bool peerShown = false;
+static bool peerActive() { return (int32_t)(peerUntil - millis()) > 0; }
 
 static bool streaming = true;
 static bool pressed = false;
@@ -105,21 +110,24 @@ static bool analyseChunk() {
 static void setLights() {
   if (calibrating) { button_module.setColor(255, 160, 0); neopixel_grid.setAll(255, 160, 0); }
   else if (detected) { button_module.setColor(255, 0, 0); neopixel_grid.setAll(255, 0, 0); }
+  else if (peerActive()) { button_module.setColor(200, 0, 255); neopixel_grid.setAll(200, 0, 255); }   // lila: det andra kortet hörde ljud
   else { button_module.setColor(0, 255, 0); neopixel_grid.clear(); neopixel_grid.setPixel(4, 0, 60, 0); }
   button_module.on();
   neopixel_grid.show();
 }
 
-// Portrait 80x160, top toward the board's top edge.
+// Portrait 80x160, top toward the board's top edge (setRotation(2) on the left column).
 static void drawScreen() {
   st7735_tft.clear();
+  bool peer = !calibrating && !detected && peerActive();
   uint16_t stateCol = calibrating ? ST7735_TFT::COLOR_YELLOW
-                    : detected ? ST7735_TFT::COLOR_RED : ST7735_TFT::COLOR_GREEN;
+                    : detected ? ST7735_TFT::COLOR_RED
+                    : peer ? ST7735_TFT::COLOR_MAGENTA : ST7735_TFT::COLOR_GREEN;
   st7735_tft.fillRect(0, 0, 80, 26, stateCol);
-  const char* label = calibrating ? "LEARN.." : detected ? "TAP!" : "FLOW OK";
+  const char* label = calibrating ? "LEARN.." : detected ? "TAP!" : peer ? "PIPE!" : "FLOW OK";
   st7735_tft.displayText(label, 4, 6, 2, ST7735_TFT::COLOR_BLACK);
 
-  st7735_tft.displayText("LEVEL", 4, 34, 1, ST7735_TFT::COLOR_WHITE);
+  st7735_tft.displayText(peer ? String("FROM ") + peerFrom : String("LEVEL"), 4, 34, 1, ST7735_TFT::COLOR_WHITE);
   st7735_tft.displayText(String((int)lastSlice), 4, 44, 2, ST7735_TFT::COLOR_CYAN);
 
   float thr = threshold();
@@ -148,7 +156,7 @@ void setup() {
   Serial.setTxTimeoutMs(0);
   p2p_transport_setup();
   st7735_tft.begin();
-  st7735_tft.setRotation(0);
+  st7735_tft.setRotation(2);
   microphone.begin();
   button_module.begin();
   neopixel_grid.begin();
@@ -190,16 +198,29 @@ void loop() {
       printSettings();
     } else if (strcmp(cmd.action, "stream") == 0) {
       streaming = !(strcmp(cmd.value, "off") == 0 || strcmp(cmd.value, "0") == 0 || strcmp(cmd.value, "false") == 0);
+    } else if (strcmp(cmd.action, "peer_alert") == 0) {
+      // ett annat kort på samma rör hörde ett knack: larma här också i 1,5 s
+      peerUntil = millis() + 1500;
+      strncpy(peerFrom, cmd.value, sizeof(peerFrom) - 1); peerFrom[sizeof(peerFrom) - 1] = 0;
+      peerShown = true;
+      setLights();
+      drawScreen();
+      Serial.printf("{\"type\":\"peer_alert\",\"payload\":{\"from\":\"%s\"}}\n", peerFrom);
     } else if (strcmp(cmd.action, "reset_count") == 0) {
       eventCount = 0; tapCount = 0;
     } else if (strcmp(cmd.action, "help") == 0) {
-      Serial.println("{\"type\":\"help\",\"payload\":{\"commands\":[\"calibrate\",\"sensitivity <1.2-30, default 3, higher = less sensitive>\",\"margin <0-20000, default 40>\",\"flash <ms the light stays on, default 400>\",\"stream on|off\",\"reset_count\"]}}");
+      Serial.println("{\"type\":\"help\",\"payload\":{\"commands\":[\"calibrate\",\"sensitivity <1.2-30, default 3, higher = less sensitive>\",\"margin <0-20000, default 40>\",\"flash <ms the light stays on, default 400>\",\"stream on|off\",\"reset_count\",\"peer_alert <namn på kortet som hörde ljudet>\"]}}");
     }
   }
 
   if (!sampleTimer.ready(8)) { delay(1); return; }
 
-  if (pressed) { pressed = false; startCalibration(); setLights(); }
+  if (pressed) {
+    pressed = false;
+    Serial.println("{\"type\":\"button\",\"payload\":{\"pressed\":true}}");   // dashboarden visar knapptrycket
+    startCalibration();
+    setLights();
+  }
 
   uint32_t now = millis();
   bool fresh = analyseChunk();
@@ -246,6 +267,8 @@ void loop() {
     stateChanged = true;
     Serial.printf("{\"type\":\"tap_ended\",\"payload\":{\"duration_ms\":%u}}\n", (unsigned)(now - eventStartMs));
   }
+
+  if (peerShown && !peerActive()) { peerShown = false; stateChanged = true; }   // lila larmet är slut
 
   if (stateChanged) setLights();
 
