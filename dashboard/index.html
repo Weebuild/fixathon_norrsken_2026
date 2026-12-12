@@ -108,6 +108,21 @@
   #rawlog { font: 11px/1.35 ui-monospace, Menlo, monospace; color: var(--text-secondary); max-height: 110px; overflow-y: auto;
     white-space: pre-wrap; word-break: break-all; }
   .note { color: var(--text-secondary); font-size: 11px; }
+  .save .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 2px; }
+  .save .formula { font-size: 11px; color: var(--text-secondary); margin: 3px 0 6px; }
+  .save details summary { cursor: pointer; font-size: 11px; color: #6aabf1; }
+  .save .assump { display: grid; grid-template-columns: 1fr 72px; gap: 4px 8px; margin-top: 6px; font-size: 11px; color: var(--text-secondary); align-items: center; }
+  .save input, .assump input { width: 72px; background: #151516; color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; font: inherit; text-align: right; }
+  .incident { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; display: grid; gap: 3px; }
+  .incident .row { display: flex; justify-content: space-between; gap: 8px; }
+  .incident .row span:first-child { color: var(--text-secondary); }
+  .incident b { font-variant-numeric: tabular-nums; }
+  .incident .saved b { color: #6fdc7f; font-size: 15px; }
+  .valve-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; margin: 2px 0 6px; }
+  .valve-row button:disabled { opacity: .45; cursor: default; }
+  .auto { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .lbl.loc { border-color: #dc3c3d; color: #fff; background: rgba(70,16,16,.88); font-size: 10.5px; }
+  #nResult b { color: var(--text-primary); }
 </style>
 <script type="importmap">
 { "imports": {
@@ -142,6 +157,21 @@
   </section>
 
   <aside>
+    <div class="card save" id="saveCard">
+      <h2>Vattenbesparing</h2>
+      <div class="note">Prognos för LTH-campus per år</div>
+      <div class="big" id="saveYear">–</div>
+      <div class="formula" id="saveFormula"></div>
+      <details><summary>Ändra antaganden</summary><div class="assump">
+        <label for="aB">Byggnader (Akademiska Hus listar 39 på LTH)</label><input id="aB" type="number" value="39" min="0">
+        <label for="aL">Dolda läckor per byggnad och år</label><input id="aL" type="number" value="2" step="0.5" min="0">
+        <label for="aF">Snittflöde per läcka (l/s)</label><input id="aF" type="number" value="0.1" step="0.01" min="0">
+        <label for="aD">Dygn till upptäckt utan sensorer</label><input id="aD" type="number" value="30" min="0">
+        <label for="aH">Timmar till avstängning med systemet</label><input id="aH" type="number" value="1" step="0.5" min="0">
+      </div></details>
+      <div class="incident" id="incident"><span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span></div>
+    </div>
+
     <div class="tiles">
       <div class="tile"><div class="k">Sensorer online</div><div class="v" id="kOnline">–</div></div>
       <div class="tile"><div class="k">Aktiva larm</div><div class="v" id="kAlarms">–</div></div>
@@ -157,10 +187,20 @@
         <div><div class="note">AI-bedömd läckagerisk</div><div class="risk-big" id="dRisk">–</div></div>
         <div id="dStatus"></div>
       </div>
+      <div class="valve-row"><span id="dValve"></span><button id="btnValve">Stäng ventil</button></div>
+      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng ventilen automatiskt vid Läcka (gäller inte sprinkler, spill- och dagvatten)</label>
       <div class="chart" id="cRisk"><div class="ct"><span>Läckagerisk (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cNoise"><div class="ct"><span>Ljudnivå i röret (dB, akustisk läckagesignal)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cHum"><div class="ct"><span>Luftfuktighet vid sensorn (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cTemp"><div class="ct"><span>Rörtemperatur (°C)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+    </div>
+
+    <div class="card" id="nightCard">
+      <h2>Nattflödesanalys</h2>
+      <div class="meta" id="nMeta">Inkommande vattenmätare. Mitt i natten ska flödet vara nära noll, så ett förhöjt nattminimum avslöjar dolda läckor. Simulerat dygn: en halvtimme per halv sekund.</div>
+      <div class="chart" id="cFlow"><div class="ct"><span id="nTitle">Flöde in (m³/h)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div id="nResult" class="note" style="margin-top:6px"></div>
+      <div class="valve-row" style="margin-top:8px"><span class="note">Dold läcka där ingen sensor sitter, t.ex. ett rinnande WC (0,1 l/s)</span><button id="btnHidden">Simulera dold läcka</button></div>
     </div>
 
     <div class="card">
@@ -187,7 +227,9 @@
 
     <div class="note">
       AI-modell: varje sensor kalibrerar sin egen baslinje (första ca 15 s) och räknar avvikelser (z-värden) för ljud, fukt,
-      temperaturfall och vibration. Avvikelserna viktas ihop till en läckagerisk med en logistisk funktion.
+      temperaturfall och vibration. Avvikelserna viktas ihop till en läckagerisk med en logistisk funktion, och ljudavvikelsen
+      ger ett uppskattat läckflöde i l/s. Nattflödesanalysen jämför mätarens nattminimum mot ett inlärt normalvärde.
+      Lokaliseringen mellan sensorer är i demon simulerad (i drift: korskorrelation av ljud mellan två sensorer).
       Ledningsdragningen på campus och installationerna i Studiecentrum är illustrativa (typisk svensk uppbyggnad), inte verkliga ritningar.
     </div>
   </aside>
@@ -235,6 +277,10 @@ const STATUS = [
   { key: 'critical', label: 'Läcka', icon: '✖', color: '#dc3c3d', min: 80 },
 ];
 const statusOf = r => [...STATUS].reverse().find(s => r >= s.min);
+const WATER_SYS = new Set(['fv', 'kyla', 'kv', 'vv', 'sp']);   // räknas som förlorat vatten
+const VALVE_SYS = new Set(['fv', 'kyla', 'kv', 'vv', 'geo']);  // har avstängningsventil som får stängas automatiskt
+const TRUE_FLOW = 0.16; // l/s vid full simulerad läcka
+let autoShut = true, lastIncidentId = null;
 const BASE_TEMP = { fv: 80, kyla: 9, kv: 10, vv: 57, sp: 12, spill: 19, dag: 9, geo: 5 };
 
 /* =================== Sensorer =================== */
@@ -285,6 +331,7 @@ const sensors = [
   ...s,
   base: { temp: s.temp ?? BASE_TEMP[s.sys], noise: 22 + (s.i % 3) * 2, hum: s.hum ?? 40 + (s.i % 4), vib: 0.02 },
   leak: 0, leakTarget: 0, hist: { temp: [], noise: [], hum: [], vib: [], risk: [], t: [] }, cur: {}, risk: 0, lastLive: 0,
+  valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null,
 }));
 const sensorById = Object.fromEntries(sensors.map(s => [s.id, s]));
 
@@ -333,33 +380,140 @@ function tick() {
     const st = statusOf(s.risk);
     if (st.key !== s.statusKey) {
       if (s.statusKey && STATUS.indexOf(st) > STATUS.findIndex(x => x.key === s.statusKey) && st.key !== 'good') logAlert(s, st);
+      if (s.id === liveIdFor(mode) && liveConnected) boardStatus(st.key);
       s.statusKey = st.key;
     }
+    // vattenbokföring: verkligt flöde (simulerat), AI-uppskattat flöde, tider
+    s.trueFlow = s.valveClosed ? 0 : s.leak * TRUE_FLOW;
+    if (!s.leakStartAt && s.risk >= 30) { s.leakStartAt = now; lastIncidentId = s.id; if (!s.loc) pickLoc(s); }
+    if (s.leakStartAt && !s.closedAt) s.lostL += s.trueFlow * 0.5;
+    const ref = s.hist.noise.slice(0, CALIB);
+    s.estFlow = s.risk >= 30 && ref.length ? Math.max(0, (mean(s.hist.noise.slice(-4)) - mean(ref)) / 34 * TRUE_FLOW) : 0;
+    s.estPeak = Math.max(s.estPeak, s.estFlow);
+    if (s.leakStartAt && !s.detectedAt && s.risk >= 60) s.detectedAt = now;
+    if (s.risk >= 80 && !s.critAt) s.critAt = now;
+    if (autoShut && VALVE_SYS.has(s.sys) && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500) closeValve(s, true);
   }
+  if (liveValues.vib > 0.02) liveValues.vib *= 0.6;
+  tickMeters();
+  updateLocMarkers();
   updateUI();
 }
+
+/* =================== Läcka, ventil, lokalisering =================== */
+function startLeak(s) {
+  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null });
+  lastIncidentId = s.id; pickLoc(s);
+}
+function closeValve(s, auto) {
+  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0;
+  logNote(s, auto ? 'Ventil stängd automatiskt' : 'Ventil stängd manuellt', '#338ced', '■');
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction('valve_speed', 200); setTimeout(() => sendAction('valve_stop'), 1500); }
+}
+function openValve(s) {
+  s.valveClosed = false; s.closedAt = null; s.critAt = null;
+  logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction('valve_speed', -200); setTimeout(() => sendAction('valve_stop'), 1500); }
+}
+function pickLoc(s) {
+  const view = VIEWS[s.mode];
+  const cands = view.pipes.filter(p => p.to === s.id && p.len > 3);
+  if (!cands.length) return;
+  const p = cands[Math.floor(Math.random() * cands.length)];
+  s.loc = { pi: view.pipes.indexOf(p), u: 0.25 + Math.random() * 0.5, err: Math.random() < 0.5 ? -1 : 1 };
+}
+function updateLocMarkers() {
+  for (const [m, view] of Object.entries(VIEWS)) {
+    view.locObjs ??= {};
+    for (const s of sensors.filter(x => x.mode === m)) {
+      let o = view.locObjs[s.id];
+      const show = s.loc && (s.risk >= 30 || s.valveClosed) && !hidden.has(s.sys);
+      if (!show) { if (o) { o.sphere.visible = o.tube.visible = o.labelObj.visible = false; } continue; }
+      const pipe = view.pipes[s.loc.pi];
+      if (!o) {
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(pipe.radius * 2.4, 20, 14), new THREE.MeshBasicMaterial({ color: ALARM_COLOR }));
+        const tube = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: ALARM_COLOR, transparent: true, opacity: 0.35, depthWrite: false }));
+        view.scene.add(sphere, tube);
+        const el = document.createElement('div'); el.className = 'lbl loc';
+        const labelObj = new CSS2DObject(el); view.scene.add(labelObj); view.labels.push(el);
+        o = view.locObjs[s.id] = { sphere, tube, labelObj, el, pipe };
+      }
+      const conf = Math.min(1, Math.max(0, (s.risk - 30) / 55));
+      const d = s.valveClosed ? 0.02 : 0.02 + 0.33 * (1 - conf);
+      const uEst = Math.min(1, Math.max(0, s.loc.u + s.loc.err * d * 0.5));
+      const pt = o.pipe.curve.getPointAt(uEst);
+      o.sphere.position.copy(pt);
+      const a = Math.max(0, uEst - d), b = Math.min(1, uEst + d);
+      const pts = Array.from({ length: 16 }, (_, i) => o.pipe.curve.getPointAt(a + (b - a) * i / 15));
+      o.tube.geometry.dispose();
+      o.tube.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, o.pipe.radius * 1.9, 10, false);
+      o.labelObj.position.set(pt.x, pt.y + o.pipe.radius * 6 + (m === 'campus' ? 2 : 0.4), pt.z);
+      const dist = pt.distanceTo(new THREE.Vector3(...s.pos3));
+      o.el.textContent = `Läcka här ±${fmtNum(d * o.pipe.len, 1)} m · ${fmtNum(dist, 0)} m från ${s.id}`;
+      o.sphere.visible = o.tube.visible = o.labelObj.visible = true;
+    }
+  }
+}
+
+/* =================== Nattflöde (vattenmätare per vy) =================== */
+const METERS = {
+  campus: { hidden: false, name: 'Huvudmätare campus', peak: 18, night: 0.35, thr: 0.15, hour: 12, pts: [], baseline: null, last: null },
+  building: { hidden: false, name: 'Vattenmätare Studiecentrum', peak: 1.4, night: 0.03, thr: 0.05, hour: 12, pts: [], baseline: null, last: null },
+};
+function tickMeters() {
+  for (const [m, mt] of Object.entries(METERS)) {
+    mt.hour = (mt.hour + 0.5) % 24;
+    const h = mt.hour;
+    const day = h > 6 && h < 20 ? Math.pow(Math.sin(Math.PI * (h - 6) / 14), 1.5) : 0;
+    const use = (mt.night + (mt.peak - mt.night) * day) * (1 + 0.04 * gauss());
+    const leak = sensors.filter(s => s.mode === m && WATER_SYS.has(s.sys)).reduce((a, s) => a + s.trueFlow * 3.6, 0) + (mt.hidden ? 0.1 * 3.6 : 0);
+    mt.pts.push({ h, v: Math.max(0, use + leak) }); if (mt.pts.length > 48) mt.pts.shift();
+    if (h === 4) { // nattfönstret 02–04 är slut: utvärdera
+      const mnf = Math.min(...mt.pts.slice(-4).map(p => p.v));
+      if (mt.baseline === null) mt.last = { learning: true, mnf };
+      else {
+        const excess = mnf - mt.baseline;
+        mt.last = { mnf, excess, base: mt.baseline, leak: excess > mt.thr };
+        if (mt.last.leak) logNote({ id: m === 'campus' ? 'Mätare' : 'Mätare', name: mt.name, sys: 'kv' }, `Förhöjt nattflöde: +${fmtNum(excess, 2)} m³/h`, '#f18a59', '▲');
+      }
+      if (mt.baseline === null) mt.baseline = mnf;
+      else if (!(mt.last && mt.last.leak)) mt.baseline = 0.7 * mt.baseline + 0.3 * mnf;
+    }
+  }
+}
+const fmtNum = (v, d = 0) => Number(v).toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtL = v => v >= 1e6 ? `${fmtNum(v / 1e6, 1)} miljoner` : fmtNum(v, v < 100 ? 1 : 0);
 
 /* =================== Atech-kort via Web Serial =================== */
 let liveConnected = false; const liveValues = {};
 const rawlog = document.getElementById('rawlog'); const rawLines = [];
 function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.shift(); rawlog.textContent = rawLines.join('\n'); rawlog.scrollTop = 1e9; }
-function handleEvent(ev) {
-  const s = sensorById[liveIdFor(mode)];
-  const key = String(ev.key ?? ev.event_type ?? '').toLowerCase();
-  const val = ev.value;
-  const num = typeof val === 'number' ? val : parseFloat(val);
-  if (val && typeof val === 'object') {
-    if ('temperature' in val) liveValues.temp = +val.temperature;
-    if ('humidity' in val) liveValues.hum = +val.humidity;
-    const ax = val.x ?? val.ax, ay = val.y ?? val.ay, az = val.z ?? val.az;
-    if (ax !== undefined) liveValues.vib = Math.abs(Math.hypot(+ax, +ay || 0, +az || 0) - 1);
-  } else if (!Number.isNaN(num)) {
-    if (/mic|level|sound|audio/.test(key)) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
-    else if (/hum/.test(key)) liveValues.hum = num;
-    else if (/temp|aht/.test(key)) liveValues.temp = num;
-    else if (/accel|imu|icm|orient|gyro|vib|shake/.test(key)) liveValues.vib = Math.abs(num);
-  }
-  s.lastLive = Date.now();
+// Atech-protokoll: {"type":"event","payload":{"event_type":"sensor","key":"mic_level","value":123}}
+// Firmware: firmware/leakguard (mic, th, imu, valve, led, spk)
+let serialWriter = null;
+function handleEvent(msg) {
+  if (msg.type && msg.type !== 'event') return; // ack/boot visas bara i rådataloggen
+  const ev = msg.payload ?? msg;
+  const key = String(ev.key ?? '').toLowerCase();
+  const num = typeof ev.value === 'number' ? ev.value : parseFloat(ev.value);
+  if (Number.isNaN(num)) return;
+  if (key.endsWith('_level')) liveValues.noise = 20 * Math.log10(Math.max(num, 1));
+  else if (key.endsWith('_humidity')) liveValues.hum = num;
+  else if (key.endsWith('_temperature')) liveValues.temp = num;
+  else if (key.endsWith('_shake')) liveValues.vib = 0.3;
+  else return;
+  sensorById[liveIdFor(mode)].lastLive = Date.now();
+}
+function sendAction(key, value) {
+  const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
+  const line = JSON.stringify({ action: key, value: v });
+  logRaw('→ ' + line);
+  if (serialWriter) serialWriter.write(line + '\n').catch(e => logRaw('Fel vid sändning: ' + e.message));
+}
+const LED = { good: { r: 0, g: 60, b: 0 }, warning: { r: 120, g: 80, b: 0 }, serious: { r: 170, g: 50, b: 0 }, critical: { r: 255, g: 0, b: 0 } };
+function boardStatus(key) {
+  sendAction('led_fill', LED[key]);
+  if (key === 'critical') sendAction('spk_play_rtttl', 'alarm:d=8,o=6,b=180:c,e,c,e,c,e,c,e');
 }
 async function connectSerial() {
   if (!('serial' in navigator)) { alert('Web Serial kräver Chrome eller Edge.'); return; }
@@ -367,8 +521,11 @@ async function connectSerial() {
     const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     liveConnected = true;
+    const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(() => {});
+    serialWriter = enc.writable.getWriter();
     resetSensor(sensorById[liveIdFor(mode)]);
     setLiveChip();
+    sendAction('spk_set_volume', 0.4); boardStatus('good');
     const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     while (true) {
@@ -384,13 +541,16 @@ async function connectSerial() {
       }
     }
   } catch (e) { logRaw('Fel: ' + e.message); }
-  liveConnected = false; setLiveChip();
+  liveConnected = false; serialWriter = null; setLiveChip();
 }
 function setLiveChip() {
   document.getElementById('chipLive').classList.toggle('on', liveConnected);
   document.getElementById('chipLiveText').textContent = liveConnected ? `Atech-kort: live på ${liveIdFor(mode)}` : 'Atech-kort: ej anslutet';
 }
-function resetSensor(s) { for (const k in s.hist) s.hist[k] = []; s.leak = 0; s.leakTarget = 0; s.risk = 0; s.statusKey = 'good'; }
+function resetSensor(s) {
+  for (const k in s.hist) s.hist[k] = [];
+  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null });
+}
 
 /* =================== Three.js-grund =================== */
 const host = document.getElementById('three');
@@ -454,7 +614,7 @@ function addPipe(view, { to, kind, pts, radius, corner, spacing, speed, reverse 
   const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.4, transparent: true, opacity: 0.92 });
   const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, Math.round(len * 3)), radius, 10, false), mat);
   view.scene.add(mesh);
-  const pipe = { to, kind, sys: KIND[kind].sys, mesh, curve, len };
+  const pipe = { to, kind, sys: KIND[kind].sys, mesh, curve, len, radius };
   view.pipes.push(pipe);
   const n = Math.max(2, Math.round(len / spacing));
   const pmat = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color('#ffffff'), 0.45) });
@@ -762,7 +922,7 @@ function animate() {
   for (const f of view.flows) {
     if (!f.inst.visible) continue;
     const s = sensorById[f.pipe.to];
-    f.phase = (f.phase + dt * f.speed * (1 - 0.5 * (s?.leak ?? 0)) / f.pipe.len) % 1;
+    f.phase = (f.phase + dt * f.speed * (s?.valveClosed ? 0 : 1 - 0.5 * (s?.leak ?? 0)) / f.pipe.len) % 1;
     for (let i = 0; i < f.n; i++) {
       let u = (f.phase + i / f.n) % 1;
       if (f.reverse) u = 1 - u;
@@ -780,6 +940,7 @@ function animate() {
     o.ring.scale.setScalar(alarm ? 1 + ((t * 0.8) % 1) * 2.5 : 1);
   }
   for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 6);
+  for (const o of Object.values(view.locObjs ?? {})) o.sphere.scale.setScalar(1 + 0.3 * Math.sin(t * 7));
   controls.update();
   renderer.render(view.scene, camera); labelRenderer.render(view.scene, camera);
 }
@@ -963,6 +1124,9 @@ function renderDetail() {
   document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
   document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'kalibrerar…' : `${s.risk.toFixed(0)} %`;
   document.getElementById('dStatus').innerHTML = statusHTML(st);
+  const vb = document.getElementById('btnValve'), canValve = VALVE_SYS.has(s.sys) || s.sys === 'sp';
+  document.getElementById('dValve').innerHTML = canValve ? `Avstängningsventil: <b>${s.valveClosed ? 'stängd' : 'öppen'}</b>` : 'Självfallsledning, ingen ventil: larm går till drift';
+  vb.disabled = !canValve; vb.textContent = s.valveClosed ? 'Öppna ventil' : 'Stäng ventil';
   const h = s.hist;
   lineChart('cRisk', h.risk, h.t, { min: 0, max: 100, unit: '%', digits: 0, threshold: 60 });
   lineChart('cNoise', h.noise, h.t, { unit: 'dB' });
@@ -1010,12 +1174,83 @@ function updateUI() {
   svg.querySelectorAll('polyline').forEach(pl => {
     pl.setAttribute('stroke', sensorById[pl.dataset.to].risk >= 60 ? ALARM_COLOR : KIND[pl.dataset.k].color);
   });
+  renderSave();
+  renderNight();
   const sel = sensorById[selected[mode]];
   document.getElementById('btnLeak').textContent = sel.leakTarget ? `Stoppa läcka (${sel.id})` : `Simulera läcka (${sel.id})`;
   renderDetail();
 }
 
 const alertsEl = document.getElementById('alerts');
+function logNote(s, text, color, icon) {
+  if (alertsEl.querySelector('.empty')) alertsEl.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'alert';
+  d.innerHTML = `<span class="status"><i style="background:${color}">${icon}</i>${text}</span><span>${s.id} · ${s.name}</span><time>${new Date().toLocaleTimeString('sv-SE')}</time>`;
+  if (sensorById[s.id]) d.onclick = () => select(s.id);
+  alertsEl.prepend(d);
+}
+const A = id => +document.getElementById(id).value || 0;
+function renderSave() {
+  const B = A('aB'), L = A('aL'), F = A('aF'), D = A('aD'), H = A('aH');
+  const saved = Math.max(0, B * L * F * (D * 86400 - H * 3600));
+  document.getElementById('saveYear').textContent = `≈ ${fmtL(saved)} liter per år`;
+  document.getElementById('saveFormula').textContent = `${B} byggnader × ${fmtNum(L, 1)} läckor × ${fmtNum(F, 2)} l/s × (${D} dygn − ${fmtNum(H, 1)} h). Antaganden, inte uppmätt.`;
+  const s = sensorById[lastIncidentId], el = document.getElementById('incident');
+  if (!s || !s.leakStartAt) return;
+  const sec = t => t ? `${fmtNum((t - s.leakStartAt) / 1000, 0)} s` : 'analyserar…';
+  const row = (k, v, cls = '') => `<div class="row ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  let h = `<div><b>${s.id} · ${s.name}</b></div>`;
+  h += row('AI-uppskattat läckflöde', `${fmtNum(s.estPeak, 2)} l/s`);
+  h += row('Upptäckt efter', sec(s.detectedAt));
+  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}` : VALVE_SYS.has(s.sys) ? (s.valveClosed ? 'stängd' : 'öppen') : 'ingen, larm till drift');
+  if (WATER_SYS.has(s.sys)) {
+    const without = s.estPeak * D * 86400;
+    h += row('Förlorat vatten', `${fmtL(s.lostL)} liter`);
+    h += row(`Utan sensorer (${D} dygn)`, `≈ ${fmtL(without)} liter`);
+    h += row('Sparat', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
+  } else h += row('Påverkan', s.sys === 'geo' ? 'köldbärare i mark' : 'fukt- och miljöskada');
+  el.innerHTML = h;
+}
+function renderNight() {
+  const mt = METERS[mode];
+  document.getElementById('nTitle').textContent = `${mt.name} (m³/h)`;
+  document.getElementById('btnHidden').textContent = mt.hidden ? 'Laga dold läcka' : 'Simulera dold läcka';
+  flowChart('cFlow', mt.pts, mt.baseline);
+  const r = mt.last, el = document.getElementById('nResult');
+  if (!r) el.innerHTML = 'Väntar på första natten (02–04)…';
+  else if (r.learning) el.innerHTML = `Första natten: lär sig normalt nattflöde (<b>${fmtNum(r.mnf, 2)} m³/h</b>).`;
+  else if (r.leak) el.innerHTML = `<span class="status"><i style="background:#f18a59">▲</i>Förhöjt nattflöde</span> <b>${fmtNum(r.mnf, 2)} m³/h</b>, normalt ${fmtNum(r.base, 2)}. Överskottet motsvarar <b>≈ ${fmtL(r.excess * 24000)} liter per dygn</b> som rinner bort.`;
+  else el.innerHTML = `<span class="status"><i style="background:#0aac23">✓</i>Nattflöde normalt</span> <b>${fmtNum(r.mnf, 2)} m³/h</b> (baslinje ${fmtNum(r.base, 2)}).`;
+}
+function flowChart(id, pts, baseline) {
+  const box = document.getElementById(id), el = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const W = el.clientWidth || 360, H = 84, P = { l: 30, r: 6, t: 6, b: 14 }, N = 48;
+  el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const vals = pts.map(p => p.v), max = Math.max(1e-3, ...vals, baseline ?? 0) * 1.1;
+  const step = (W - P.l - P.r) / (N - 1), off = N - pts.length;
+  const x = i => P.l + (i + off) * step, y = v => P.t + (1 - v / max) * (H - P.t - P.b);
+  let g = '';
+  pts.forEach((p, i) => { if (p.h >= 2 && p.h < 4) g += `<rect x="${x(i) - step / 2}" y="${P.t}" width="${step}" height="${H - P.t - P.b}" fill="#24303f"/>`; });
+  for (const v of [0, max / 2, max]) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="#2e2f31"/><text x="${P.l - 4}" y="${y(v) + 3}" fill="#9c9c9c" font-size="9" text-anchor="end">${fmtNum(v, v < 2 && v > 0 ? 1 : 0)}</text>`;
+  if (baseline !== null && baseline !== undefined) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="#9c9c9c" stroke-dasharray="3 3"/><text x="${W - P.r}" y="${y(baseline) - 3}" fill="#9c9c9c" font-size="9" text-anchor="end">normalt nattflöde</text>`;
+  pts.forEach((p, i) => { if (p.h % 6 === 0) g += `<text x="${x(i)}" y="${H - 2}" fill="#9c9c9c" font-size="9" text-anchor="middle">${String(p.h).padStart(2, '0')}:00</text>`; });
+  if (pts.length > 1) g += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round"/>`;
+  if (box._hoverX !== undefined && pts.length) {
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round((box._hoverX - P.l) / step) - off)), p = pts[i];
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${P.t}" y2="${H - P.b}" stroke="#9c9c9c"/><circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="#338ced" stroke="#222324" stroke-width="2"/>`;
+    const hh = Math.floor(p.h), mm = p.h % 1 ? '30' : '00';
+    tip.style.display = 'block'; tip.style.left = (x(i) / W * 100) + '%'; tip.style.top = (y(p.v) + 18) + 'px';
+    tip.innerHTML = `<b>${fmtNum(p.v, 2)} m³/h</b> · kl ${String(hh).padStart(2, '0')}:${mm}`;
+  } else tip.style.display = 'none';
+  g += `<rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/>`;
+  el.innerHTML = g;
+  box.querySelector('.cv').textContent = pts.length ? `${fmtNum(pts[pts.length - 1].v, 2)} m³/h` : '';
+  if (!box._bound) {
+    box._bound = true;
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); box._hoverX = (e.clientX - r.left) * (W / r.width); renderNight(); });
+    el.addEventListener('mouseleave', () => { box._hoverX = undefined; renderNight(); });
+  }
+}
 function logAlert(s, st) {
   if (alertsEl.querySelector('.empty')) alertsEl.innerHTML = '';
   const d = document.createElement('div'); d.className = 'alert';
@@ -1024,15 +1259,26 @@ function logAlert(s, st) {
   alertsEl.prepend(d);
 }
 
-document.getElementById('btnLeak').onclick = () => { const s = sensorById[selected[mode]]; s.leakTarget = s.leakTarget > 0 ? 0 : 1; updateUI(); };
-document.getElementById('btnReset').onclick = () => { sensors.forEach(resetSensor); alertsEl.innerHTML = '<div class="empty">Inga larm.</div>'; updateUI(); };
+document.getElementById('btnLeak').onclick = () => { const s = sensorById[selected[mode]]; s.leakTarget > 0 ? (s.leakTarget = 0) : startLeak(s); updateUI(); };
+document.getElementById('btnReset').onclick = () => {
+  sensors.forEach(resetSensor); lastIncidentId = null;
+  for (const mt of Object.values(METERS)) Object.assign(mt, { pts: [], baseline: null, last: null, hour: 12, hidden: false });
+  alertsEl.innerHTML = '<div class="empty">Inga larm.</div>';
+  document.getElementById('incident').innerHTML = '<span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span>';
+  updateLocMarkers(); updateUI();
+};
+document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, false); updateUI(); };
+document.getElementById('btnHidden').onclick = () => { METERS[mode].hidden = !METERS[mode].hidden; updateUI(); };
+document.getElementById('autoShut').onchange = e => { autoShut = e.target.checked; };
+document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
 document.getElementById('btnConnect').onclick = connectSerial;
 
 /* =================== Start =================== */
 // Demo-genvägar: #view=building visar Studiecentrum, #leak=B9 startar en läcka på B9 efter kalibreringen
 const hv = location.hash.match(/view=(campus|building)/), hl = location.hash.match(/leak=([A-Z]+\d+)/);
+if (/hidden/.test(location.hash)) setTimeout(() => { METERS[mode].hidden = true; }, 18000); // #hidden: dold läcka efter första natten
 setMode(hv ? hv[1] : (hl && sensorById[hl[1]]?.mode === 'building' ? 'building' : 'campus'), true);
-if (hl && sensorById[hl[1]]) setTimeout(() => { select(hl[1]); sensorById[hl[1]].leakTarget = 1; updateUI(); }, 17000);
+if (hl && sensorById[hl[1]]) setTimeout(() => { select(hl[1]); startLeak(sensorById[hl[1]]); updateUI(); }, 17000);
 animate();
 setInterval(tick, 500);
 tick();
