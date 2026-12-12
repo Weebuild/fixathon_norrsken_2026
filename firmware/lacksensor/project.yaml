@@ -1,0 +1,32 @@
+# Läcksensor-noden. Dashboarden (dashboard/index.html) läser kortet via Web Serial.
+# Portarna är ett förslag: ändra till de portar modulerna faktiskt sitter i, kör `atech view lacksensor`.
+name: lacksensor
+board: 14port
+feedback: true            # behåll standardvisningen på skärm/LED bredvid vår loop
+modules:
+  - {id: microphone, instance: microphone, ports: [1, 2]}   # event: microphone_level (RMS 0-32767, var 250 ms)
+  - {id: aht20,      instance: aht20,      port: 5}          # event: aht20_temperature, aht20_humidity (var 2 s)
+  - {id: icm40608,   instance: icm40608,   port: 6}          # vi skickar eget event: imu_vibration (g)
+  - {id: neopixel,   instance: neopixel,   port: 7}          # action: neopixel_fill {r,g,b} från dashboarden
+  - {id: st7735_tft, instance: screen,     ports: [9, 10]}
+  - {id: dc_motor,   instance: valve,      port: 3}           # action: valve_speed / valve_stop (avstängningsventil)
+  - {id: speaker,    instance: spk,        ports: [13, 14]}   # action: spk_play_rtttl (larmsignal vid Läcka)
+code:
+  loop: |
+    // Vibration: RMS av (|a| - 1 g) över ca 0,5 s, samplat i 100 Hz.
+    // Skickas som eget event "imu_vibration" (float, g). Dashboarden matchar på "vib".
+    static uint32_t lastSample = 0, lastSend = 0;
+    static float sumSq = 0; static int n = 0;
+    uint32_t now = millis();
+    if (now - lastSample >= 10) {
+      lastSample = now;
+      float ax = icm40608.readAccelX(), ay = icm40608.readAccelY(), az = icm40608.readAccelZ();
+      float d = sqrtf(ax * ax + ay * ay + az * az) - 1.0f;
+      sumSq += d * d; n++;
+    }
+    if (now - lastSend >= 500 && n > 0) {
+      lastSend = now;
+      float vib = sqrtf(sumSq / n);
+      sumSq = 0; n = 0;
+      Serial.printf("{\"type\":\"event\",\"payload\":{\"event_type\":\"sensor\",\"key\":\"imu_vibration\",\"value\":%.4f}}\n", vib);
+    }
