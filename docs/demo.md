@@ -199,7 +199,7 @@ Det här är det som gör projektet till *Physical AI*: verklig input till AI:n 
 
 | Tid | Gör | Säg |
 |---|---|---|
-| 0:00 | Villasidan, grönt, Husägare-läge | "Ungefär 90 000 vattenskador om året i Sverige, och de flesta börjar som en liten läcka ingen ser: under diskbänken, bakom duschen, i källaren." |
+| 0:00 | Villasidan, grönt, Husägare-läge | "Nästan var femte liter dricksvatten försvinner på vägen. Svenskt Vatten mätte 19 procent 2023 och 17 procent 2024. Dessutom besiktigade försäkringsbolagen nästan 38 000 vattenskador i fjol, och de flesta börjar som en liten läcka ingen ser." (källor: `docs/kallor.md`) |
 | 0:30 | Peka på riggen | "Det här är en nod. Ett Atech-kort med mikrofon, fukt- och temperatursensor och rörelsesensor, fast på ett rör. Motorn här är vår vattenfelsbrytare." |
 | 1:00 | Peka på statuskortet och B2 | "Varje sensor lär sig först sitt eget normalläge, för en tvättstuga låter och luktar inte som ett kök." |
 | 1:30 | **Skruva upp läckan** | "Nu börjar det läcka." |
@@ -215,7 +215,7 @@ Det här är det som gör projektet till *Physical AI*: verklig input till AI:n 
 ### Voiceover till demovideon (45–60 s)
 Filma riggen och skärmen samtidigt, eller kör **▶ Spela upp demo** och spela in skärmen. Manuset följer demots textrutor.
 
-> **[Riggen, vatten rinner]** Varje år blir det ungefär 90 000 vattenskador i svenska hem. De flesta börjar som en liten läcka som ingen ser.
+> **[Riggen, vatten rinner]** Nästan var femte liter dricksvatten i Sverige försvinner innan den når kranen, enligt Svenskt Vatten. Och de flesta vattenskador börjar som en liten läcka som ingen ser.
 >
 > **[Dashboarden, "Lär sig ditt hus"]** Läckagevakten sätter billiga sensorer vid rören. Varje sensor lär sig hur just den platsen normalt låter och hur fuktig den är.
 >

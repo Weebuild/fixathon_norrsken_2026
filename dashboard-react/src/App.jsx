@@ -193,6 +193,7 @@ function Savings() {
     <Section title="Vattenbesparing" aside={<span className="muted small">prognos per år, LTH-campus</span>}>
       <div className="hero-num">≈ {fmtL(saved)}<span> liter per år</span></div>
       <p className="muted small">{a.B} byggnader × {fmtNum(a.L, 1)} läckor × {fmtNum(a.F, 2)} l/s × ({a.D} dygn − {fmtNum(a.H, 1)} h). Antaganden, inte uppmätt.</p>
+      <p className="source">I Sverige försvinner 17–19 % av dricksvattnet mellan vattenverk och mätare: 19,4 % 2023 och 17,1 % 2024. <a href="https://www.svensktvatten.se/globalassets/dokument/va-statistik-och-rapporter/resultatrapporter/drift/r2025-04-resultatrapport-for-vass-drift-2024.pdf" target="_blank" rel="noreferrer">Svenskt Vatten, VASS Drift 2024</a></p>
       <details className="assume">
         <summary>Ändra antaganden</summary>
         <div className="assume-grid">
