@@ -26,6 +26,8 @@ export const ui = {
   assume: { B: 39, L: 2, F: 0.1, D: 30, H: 1 },
   lastIncidentId: null,
   cameraRequest: null,   // { spec, instant } plockas upp av scenen
+  caption: null,         // textruta under demot
+  demo: false,
 };
 export const modeSensors = () => sensors.filter(s => s.mode === ui.mode);
 export const selectedSensor = () => sensorById[ui.selected[ui.mode]];
@@ -169,11 +171,35 @@ export function setMode(m, instant = false) {
   for (const b of BOARDS) if (isLive(b)) resetSensor(sensorById[sensorIdFor(b, m)]);
   requestCamera(VIEWS[m].home, instant);
 }
-export function select(id) {
+export function select(id, fly = true) {
   const s = sensorById[id]; if (!s) return;
   if (s.mode !== ui.mode) setMode(s.mode);
   ui.hidden.delete(s.sys);
-  ui.selected[ui.mode] = id; emit();
+  ui.selected[ui.mode] = id;
+  if (fly) flyToSensor(s); else emit();
+}
+// Kameran flyger till sensorn, avståndet anpassat efter vyn.
+export function flyToSensor(s) {
+  const p = s.pos3, d = s.mode === 'campus' ? [-26, 24, 30] : [-9, 6, 11];
+  requestCamera({ pos: [p[0] + d[0], p[1] + d[1], p[2] + d[2]], target: p });
+}
+export function goHome() { ui.schematic = false; requestCamera(VIEWS[ui.mode].home); }
+
+/* ---------- demo: hela förloppet med textrutor ---------- */
+let demoTimers = [];
+export function stopDemo() { demoTimers.forEach(clearTimeout); demoTimers = []; ui.caption = null; ui.demo = false; emit(); }
+export function runDemo() {
+  stopDemo(); resetAll();
+  ui.demo = true; setMode('building'); ui.selected.building = 'B6'; goHome();
+  const s = sensorById.B6;
+  const step = (t, text, fn) => demoTimers.push(setTimeout(() => { ui.caption = text; fn?.(); emit(); }, t));
+  step(0, 'Studiecentrum. Varje sensor lär sig först hur just dess plats normalt låter och hur fuktig den är.');
+  step(16000, 'En koppling i installationsschaktet på plan 2 börjar läcka.', () => { startLeak(s); select('B6'); });
+  step(19500, 'Mikrofonen hör läckan i röret och fuktsensorn känner vattnet. AI:n larmar inom några sekunder.');
+  step(24000, 'Två oberoende signaler är överens, så zonventilen stängs automatiskt. Resten av huset har kvar vattnet.');
+  step(31000, 'Läckan är lokaliserad på röret och några liter rann ut i stället för en vattenskada.', () => goHome());
+  step(38000, 'Händelserapporten är klar för driften och försäkringsbolaget.');
+  step(46000, null, () => { ui.demo = false; });
 }
 export function toggleSchematic() {
   ui.schematic = !ui.schematic;
@@ -189,6 +215,7 @@ export function start() {
   if (/hidden/.test(location.hash)) setTimeout(() => { METERS[ui.mode].hidden = true; }, 18000);
   setMode(hv ? hv[1] : (hl && sensorById[hl[1]]?.mode === 'building' ? 'building' : 'campus'), true);
   if (hl && sensorById[hl[1]]) setTimeout(() => { select(hl[1]); startLeak(sensorById[hl[1]]); }, 17000);
+  if (/demo/.test(location.hash)) setTimeout(runDemo, 300);
   setInterval(tick, 500);
   tick();
 }

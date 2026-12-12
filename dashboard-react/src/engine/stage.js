@@ -61,8 +61,12 @@ export function createStage(host, labelsHost) {
     }
     if (ui.cameraRequest) { flyTo(ui.cameraRequest.spec, ui.cameraRequest.instant); ui.cameraRequest = null; }
     for (const v of Object.values(VIEWS)) for (const { sys, obj } of v.sysObjs) obj.visible = !ui.hidden.has(sys);
+    const focus = modeSensors().filter(s => s.risk >= 60 && !s.valveClosed);
+    const dim = focus.length > 0, focusIds = new Set(focus.map(s => s.id));
+    labelsHost.classList.toggle('dimmed', dim);
     for (const s of modeSensors()) {
       const st = statusOf(s.risk), o = view.sensorObjs[s.id];
+      o.label.classList.toggle('focus', focusIds.has(s.id));
       for (const mat of [o.body.material, o.beacon.material]) { mat.color.set(st.color); mat.emissive.set(st.color); }
       const html = `<span class="st" style="background:${st.color}"></span>${s.id}${s.live ? ' · live' : ''}<span class="pct">${s.risk.toFixed(0)} %</span>`;
       if (o.label.innerHTML !== html) o.label.innerHTML = html;
@@ -73,6 +77,11 @@ export function createStage(host, labelsHost) {
       const c = alarm ? ALARM_COLOR : KIND[p.kind].color;
       p.mesh.material.color.set(c); p.mesh.material.emissive.set(c);
       if (!alarm) p.mesh.material.emissiveIntensity = 0.25;
+      p.mesh.material.opacity = dim && !alarm ? 0.12 : 0.92;
+    }
+    for (const f of view.flows) {
+      f.inst.material.transparent = true;
+      f.inst.material.opacity = dim && sensorById[f.pipe.to].risk < 60 ? 0.15 : 1;
     }
     updateLocMarkers();
   }

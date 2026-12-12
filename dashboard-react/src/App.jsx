@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ui, alerts, METERS, modeSensors, selectedSensor, setMode, select, toggleSchematic, toggleSystem,
-  startLeak, stopLeak, closeValve, openValve, valvePolicy, resetAll, emit,
+  startLeak, stopLeak, closeValve, openValve, valvePolicy, resetAll, emit, runDemo, stopDemo, goHome,
 } from './engine/engine.js';
+import { printReport } from './report.js';
 import { SYS, KIND, SYS_KINDS, SYS_COLOR, MODE_SYS, ALARM_COLOR, statusOf, WATER_SYS, CALIB, sensorById, mean, fmtNum, fmtL } from './engine/model.js';
 import { BOARDS, nextBoard, connectSerial, sensorIdFor, isLive, liveConnected, rawLines } from './engine/boards.js';
 import { campusSchematic, buildingSchematic } from './engine/schematics.js';
@@ -40,7 +41,8 @@ function TopBar() {
       <button className={`btn${sel.leakTarget ? ' btn-danger-solid' : ' btn-danger'}`} onClick={() => (sel.leakTarget ? stopLeak(sel) : startLeak(sel))}>
         {sel.leakTarget ? `Stoppa läcka · ${sel.id}` : `Simulera läcka · ${sel.id}`}
       </button>
-      <button className="btn btn-ghost" onClick={resetAll}>Återställ</button>
+      <button className={`btn${ui.demo ? ' btn-primary' : ''}`} onClick={() => (ui.demo ? stopDemo() : runDemo())}>{ui.demo ? '■ Stoppa demo' : '▶ Spela upp demo'}</button>
+      <button className="btn btn-ghost" onClick={() => { stopDemo(); resetAll(); }}>Återställ</button>
     </header>
   );
 }
@@ -55,10 +57,12 @@ function Stage() {
       <div ref={labels} className="labels" />
       <Layers />
       <div className="stage-tools">
+        <button className="btn btn-sm" onClick={goHome} title="Visa hela vyn">⟲ Hela vyn</button>
         <Seg size="sm" value={ui.schematic ? 'top' : '3d'} onChange={v => (v === 'top') !== ui.schematic && toggleSchematic()}
           options={[{ value: '3d', label: '3D' }, { value: 'top', label: PLACE[ui.mode].top }]} />
       </div>
       <Schematic />
+      {ui.caption && <div className="caption" role="status"><span className="caption-dot" />{ui.caption}</div>}
       <p className="hint">Dra för att rotera · scrolla för att zooma · högerklick för att panorera · klicka på en sensor</p>
     </section>
   );
@@ -145,17 +149,18 @@ function Summary({ onShow }) {
     : pol === 'auto' ? 'Zonventilen stängs när ljud och fukt är överens' : 'Ingen avstängning, larm till drift';
   return (
     <div className={`summary s-${st.key}`} style={{ '--c': st.color }}>
-      <div className="eyebrow">{alarms.length > 1 ? `${alarms.length} aktiva larm` : 'Larm'}</div>
-      <div className="summary-title">{st.label} · {worst.id}</div>
+      <div className="eyebrow">{worst.valveClosed ? 'Under kontroll' : alarms.length > 1 ? `${alarms.length} aktiva larm` : 'Larm'}</div>
+      <div className="summary-title">{worst.valveClosed ? `Läckan stoppad · ${worst.id}` : `${st.label} · ${worst.id}`}</div>
       <p className="summary-sub">{worst.name}</p>
       <dl className="facts">
         <div><dt>Risk</dt><dd>{worst.risk.toFixed(0)} %</dd></div>
         <div><dt>Läckflöde</dt><dd>{fmtNum(worst.estPeak * 60, 1)} l/min</dd></div>
         <div><dt>Läckt</dt><dd>{fmtL(worst.lostL)} l</dd></div>
       </dl>
-      <div className="row between">
-        <span className="small">{valve}</span>
-        <button className="btn btn-sm" onClick={() => { select(worst.id); onShow(); }}>Visa sensor</button>
+      <p className="small">{valve}</p>
+      <div className="row gap-6 summary-acts">
+          <button className="btn btn-sm" onClick={() => printReport(worst)}>Händelserapport</button>
+          <button className="btn btn-sm" onClick={() => { select(worst.id); onShow(); }}>Visa sensor</button>
       </div>
     </div>
   );
@@ -211,7 +216,7 @@ function Incident({ s }) {
   const without = s.estPeak * D * 86400;
   return (
     <div className="incident">
-      <div className="incident-title">{s.id} · {s.name}</div>
+      <div className="row between"><div className="incident-title">{s.id} · {s.name}</div><button className="btn btn-sm" onClick={() => printReport(s)}>Rapport</button></div>
       <dl className="rows">
         <dt>AI-uppskattat läckflöde</dt><dd>{fmtNum(s.estPeak, 2)} l/s</dd>
         <dt>Upptäckt efter</dt><dd>{sec(s.detectedAt)}</dd>
