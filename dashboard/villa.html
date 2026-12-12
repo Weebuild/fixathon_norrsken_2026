@@ -255,7 +255,7 @@
       <div id="boardPanels"></div>
       <div class="note pipeinfo" id="pipeInfo">När ett kort hör ett knack larmar det andra kortet också.</div>
       <div class="lctl">
-        <label>Känslighet (båda) <input type="range" id="lSens" min="1.2" max="10" step="0.1" value="3"> <span id="lSensV">3,0</span></label>
+        <label>Känslighet (båda) <input type="range" id="lSens" min="1.2" max="30" step="0.2" value="6"> <span id="lSensV">6,0</span></label>
         <button id="btnResetCnt">Nollställ räknare</button>
       </div>
     </div>
@@ -893,7 +893,7 @@ function drawBoard(b, now) {
   b.el.btn.style.background = bcol; b.el.btn.style.boxShadow = on ? `0 0 10px ${bcol}` : 'none';
   b.el.btn.classList.toggle('press', now - b.btnAt < 250);
   const L = b.last;
-  b.el.v.level.textContent = L ? fmtNum(+L.level) : '–';
+  b.el.v.level.textContent = L ? fmtNum(+L.level) + (L.ratio != null ? ` · bas/diskant ${fmtNum(+L.ratio, 1)}` : '') : '–';
   b.el.v.count.textContent = on || b.events ? `${b.taps} / ${b.events}` : '–';
   b.el.v.hum.textContent = b.hum != null ? `${fmtNum(b.hum, 1)} %` : 'ingen sensor';
   b.el.v.rate.textContent = on ? `${fmtNum(b.rate, 0)} rader/s` : '–';

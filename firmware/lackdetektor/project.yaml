@@ -14,9 +14,19 @@ code:
   globals: |
     // ---- detection state (se main.cpp för förklaring) ----
     static float flowLevel = NAN;
-    static float factor = 3.0f;
-    static float margin = 40.0f;
-    static float lastSlice = 0, lastChunk = 0, lastCrest = 0;
+    // Kontaktläge: larma bara på stark LÅGFREKVENT vibration som går in i mikrofonen via något som rör den
+    // (t.ex. en burk som hålls mot mikrofonen och som man knackar på). Luftljud som fingerknäpp och prat är
+    // mest diskant och korta, så de stoppas av tre villkor:
+    //   1) lågbandets nivå (under ca 270 Hz) > inlärt flöde * factor + margin
+    //   2) bas/diskant-kvoten >= minRatio
+    //   3) villkoren håller i minHits färska ljudblock i rad (ca 32 ms per block)
+    // Alla tre går att ställa från dashboarden: sensitivity, margin, ratio, hits.
+    static float factor = 6.0f;
+    static float margin = 300.0f;
+    static float minRatio = 1.0f;
+    static int minHits = 2;
+    static int hits = 0;
+    static float lastSlice = 0, lastChunk = 0, lastCrest = 0, lastHigh = 0, lastRatio = 0;
     static bool detected = false, eventLoud = false;
     static uint32_t lastLoudMs = 0, eventStartMs = 0, flashMs = 400, eventCount = 0, tapCount = 0;
     static bool calibrating = false;
@@ -43,19 +53,30 @@ code:
       if (n < 128) return false;
       if (sbuf[0] == lastFirst[0] && sbuf[1] == lastFirst[1] && sbuf[2] == lastFirst[2] && sbuf[3] == lastFirst[3]) return false;
       for (int i = 0; i < 4; i++) lastFirst[i] = sbuf[i];
+      // DC bort, sedan lågpass (ca 270 Hz vid 16 kHz) = vibrationsbandet, och derivata = diskantbandet
+      double dc = 0; for (int i = 0; i < n; i++) dc += sbuf[i]; dc /= n;
       const int slices = 8;
       int len = n / slices;
-      double total = 0; float maxSlice = 0;
+      double lowTotal = 0, highTotal = 0; float maxSlice = 0;
+      float lp = (float)(sbuf[0] - dc);
       for (int k = 0; k < slices; k++) {
-        double e = 0; int base = k * len;
-        for (int i = (k == 0 ? 1 : 0); i < len; i++) { float d = (float)sbuf[base + i] - (float)sbuf[base + i - 1]; e += d * d; }
-        total += e;
-        float r = sqrtf((float)(e / len));
+        double eL = 0; int base = k * len;
+        for (int i = (k == 0 ? 1 : 0); i < len; i++) {
+          float x = (float)(sbuf[base + i] - dc);
+          lp += 0.1f * (x - lp);
+          eL += lp * lp;
+          float d = (float)sbuf[base + i] - (float)sbuf[base + i - 1];
+          highTotal += d * d;
+        }
+        lowTotal += eL;
+        float r = sqrtf((float)(eL / len));
         if (r > maxSlice) maxSlice = r;
       }
-      lastChunk = sqrtf((float)(total / (len * slices)));
+      lastChunk = sqrtf((float)(lowTotal / (len * slices)));
+      lastHigh = sqrtf((float)(highTotal / (len * slices)));
       lastSlice = maxSlice;
       lastCrest = lastChunk > 1 ? maxSlice / lastChunk : 0;
+      lastRatio = lastChunk / fmaxf(lastHigh, 1.0f);
       return true;
     }
     static void setLights() {
@@ -91,7 +112,7 @@ code:
       st7735_tft.display();
     }
     static void printSettings() {
-      Serial.printf("{\"type\":\"settings\",\"payload\":{\"factor\":%.2f,\"margin\":%.0f,\"flash_ms\":%u}}\n", factor, margin, (unsigned)flashMs);
+      Serial.printf("{\"type\":\"settings\",\"payload\":{\"factor\":%.2f,\"margin\":%.0f,\"ratio\":%.2f,\"hits\":%d,\"flash_ms\":%u}}\n", factor, margin, minRatio, minHits, (unsigned)flashMs);
     }
   setup: |
     st7735_tft.setRotation(2);
@@ -102,6 +123,9 @@ code:
     // kommandon från dashboarden
     if (atech_action == "calibrate") { startCalibration(); setLights(); atechDone(); }
     else if (atech_action == "sensitivity") { float f = atech_value.toFloat(); if (f >= 1.2f && f <= 30.0f) factor = f; printSettings(); atechDone(); }
+    else if (atech_action == "ratio") { float r = atech_value.toFloat(); if (r >= 0 && r <= 50) minRatio = r; printSettings(); atechDone(); }
+    else if (atech_action == "hits") { int h = atech_value.toInt(); if (h >= 1 && h <= 10) minHits = h; printSettings(); atechDone(); }
+    else if (atech_action == "settings") { printSettings(); atechDone(); }
     else if (atech_action == "margin") { float m = atech_value.toFloat(); if (m >= 0 && m <= 20000) margin = m; printSettings(); atechDone(); }
     else if (atech_action == "flash") { int h = atech_value.toInt(); if (h >= 50 && h <= 10000) flashMs = h; printSettings(); atechDone(); }
     else if (atech_action == "stream") { streaming = !(atech_value == "off" || atech_value == "0" || atech_value == "false"); atechDone(); }
@@ -141,7 +165,9 @@ code:
           }
         } else if (!isnan(flowLevel)) {
           float thr = threshold();
-          eventLoud = lastSlice > thr;
+          bool hit = lastSlice > thr && lastRatio >= minRatio;
+          hits = hit ? hits + 1 : 0;
+          eventLoud = hits >= minHits || (detected && hit);
           if (eventLoud) {
             lastLoudMs = now;
             if (!detected) {
@@ -149,8 +175,8 @@ code:
               bool tap = lastCrest >= 1.8f;
               if (tap) tapCount++;
               stateChanged = true;
-              Serial.printf("{\"type\":\"tap_detected\",\"payload\":{\"kind\":\"%s\",\"level\":%.0f,\"flow_level\":%.0f,\"threshold\":%.0f,\"sharpness\":%.2f,\"count\":%u}}\n",
-                            tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, (unsigned)eventCount);
+              Serial.printf("{\"type\":\"tap_detected\",\"payload\":{\"kind\":\"%s\",\"level\":%.0f,\"flow_level\":%.0f,\"threshold\":%.0f,\"sharpness\":%.2f,\"ratio\":%.2f,\"count\":%u}}\n",
+                            tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, lastRatio, (unsigned)eventCount);
             }
             if (now - eventStartMs > 10000) flowLevel = flowLevel * 0.98f + lastChunk * 0.02f;
           } else {
@@ -166,8 +192,8 @@ code:
       if (stateChanged) setLights();
       if (reportTimer.ready(100) && streaming) {
         float thr2 = threshold();
-        Serial.printf("{\"type\":\"tube_sound\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"sharpness\":%.2f,\"flow_level\":%s,\"threshold\":%s,\"detected\":%s}}\n",
-                      lastSlice, lastChunk, lastCrest,
+        Serial.printf("{\"type\":\"tube_sound\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"sharpness\":%.2f,\"flow_level\":%s,\"threshold\":%s,\"detected\":%s}}\n",
+                      lastSlice, lastChunk, lastHigh, lastRatio, lastCrest,
                       isnan(flowLevel) ? "null" : String((int)flowLevel).c_str(),
                       isnan(thr2) ? "null" : String((int)thr2).c_str(),
                       detected ? "true" : "false");
