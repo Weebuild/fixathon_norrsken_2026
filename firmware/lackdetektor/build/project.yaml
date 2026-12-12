@@ -1,0 +1,189 @@
+name: lackdetektor
+board: 14port
+modules:
+- id: st7735_tft
+  instance: st7735_tft
+  ports:
+  - port_2
+  - port_3
+- id: neopixel
+  instance: neopixel_grid
+  port: port_7
+- id: microphone
+  instance: microphone
+  ports:
+  - port_9
+  - port_10
+- id: button
+  instance: button_module
+  port: port_13
+- id: aht20
+  instance: aht20
+  port: port_14
+feedback: false
+code:
+  globals: "// ---- detection state (se main.cpp f\xF6r f\xF6rklaring) ----\nstatic\
+    \ float flowLevel = NAN;\n// Kontaktl\xE4ge: larma bara p\xE5 stark L\xC5GFREKVENT\
+    \ vibration som g\xE5r in i mikrofonen via n\xE5got som r\xF6r den\n// (t.ex.\
+    \ en burk som h\xE5lls mot mikrofonen och som man knackar p\xE5). Luftljud som\
+    \ fingerkn\xE4pp och prat \xE4r\n// mest diskant och korta, s\xE5 de stoppas av\
+    \ tre villkor:\n//   1) l\xE5gbandets niv\xE5 (under ca 270 Hz) > inl\xE4rt fl\xF6\
+    de * factor + margin\n//   2) bas/diskant-kvoten >= minRatio\n//   3) villkoren\
+    \ h\xE5ller i minHits f\xE4rska ljudblock i rad (ca 32 ms per block)\n// Alla\
+    \ tre g\xE5r att st\xE4lla fr\xE5n dashboarden: sensitivity, margin, ratio, hits.\n\
+    static float factor = 2.5f;\nstatic float margin = 80.0f;\nstatic float minRatio\
+    \ = 2.5f;\nstatic int minHits = 2;\nstatic int hits = 0;\nstatic float lastSlice\
+    \ = 0, lastChunk = 0, lastCrest = 0, lastHigh = 0, lastRatio = 0;\nstatic bool\
+    \ detected = false, eventLoud = false;\nstatic uint32_t lastLoudMs = 0, eventStartMs\
+    \ = 0, flashMs = 400, eventCount = 0, tapCount = 0;\nstatic bool calibrating =\
+    \ false;\nstatic uint32_t calStart = 0;\nstatic double calSum = 0;\nstatic uint32_t\
+    \ calN = 0;\n// Larm fr\xE5n ett annat kort p\xE5 samma r\xF6rsystem (dashboarden\
+    \ skickar \"peer_alert\" med kortets namn)\nstatic uint32_t peerUntil = 0;\nstatic\
+    \ char peerFrom[8] = \"\";\nstatic bool peerShown = false;\nstatic bool peerActive()\
+    \ { return (int32_t)(peerUntil - millis()) > 0; }\nstatic bool streaming = true;\n\
+    static EveryTimer sampleTimer, reportTimer, drawTimer;\nstatic int16_t sbuf[512];\n\
+    static int16_t lastFirst[4] = {0, 0, 0, 0};\n// Ljudfingeravtryck: 8 frekvensband\
+    \ (log10 energi) fr\xE5n en DFT \xF6ver blocket (512 sampel, 31.25 Hz per bin).\n\
+    // Band: 62-125, 125-250, 250-375, 375-625, 625-1000, 1000-1625, 1625-2625, 2625-8000\
+    \ Hz.\nstatic float bands[8];\nstatic const int bandEdge[9] = {2, 4, 8, 12, 20,\
+    \ 32, 52, 84, 256};\nstatic float cosTab[512], hann[512];\nstatic uint32_t blockNo\
+    \ = 0;\nstatic void computeBands(int n) {\n  if (cosTab[0] == 0) for (int i =\
+    \ 0; i < 512; i++) { cosTab[i] = cosf(2 * PI * i / 512); hann[i] = 0.5f - 0.5f\
+    \ * cosf(2 * PI * i / 511); }\n  static float x[512];\n  double dc = 0; for (int\
+    \ i = 0; i < n; i++) dc += sbuf[i]; dc /= n;\n  for (int i = 0; i < 512; i++)\
+    \ x[i] = i < n ? (sbuf[i] - (float)dc) * hann[i] : 0;\n  for (int b = 0; b < 8;\
+    \ b++) {\n    double e = 0;\n    for (int k = bandEdge[b]; k < bandEdge[b + 1];\
+    \ k++) {\n      float re = 0, im = 0;\n      for (int i = 0, idx = 0; i < 512;\
+    \ i++, idx = (idx + k) & 511) { re += x[i] * cosTab[idx]; im += x[i] * cosTab[(idx\
+    \ + 384) & 511]; }\n      e += re * re + im * im;\n    }\n    bands[b] = log10f((float)(e\
+    \ / (bandEdge[b + 1] - bandEdge[b])) + 1.0f);\n  }\n}\nstatic int lastN = 0;\n\
+    \nstatic void startCalibration() {\n  calibrating = true; calStart = millis();\
+    \ calSum = 0; calN = 0;\n  Serial.println(\"{\\\"type\\\":\\\"calibration\\\"\
+    ,\\\"payload\\\":{\\\"state\\\":\\\"started\\\",\\\"seconds\\\":2}}\");\n}\nstatic\
+    \ float threshold() { return isnan(flowLevel) ? NAN : flowLevel * factor + margin;\
+    \ }\nstatic bool analyseChunk() {\n  int n = microphone.getSamples(sbuf, 512);\n\
+    \  if (n < 128) return false;\n  lastN = n;\n  if (sbuf[0] == lastFirst[0] &&\
+    \ sbuf[1] == lastFirst[1] && sbuf[2] == lastFirst[2] && sbuf[3] == lastFirst[3])\
+    \ return false;\n  for (int i = 0; i < 4; i++) lastFirst[i] = sbuf[i];\n  // DC\
+    \ bort, sedan l\xE5gpass (ca 270 Hz vid 16 kHz) = vibrationsbandet, och derivata\
+    \ = diskantbandet\n  double dc = 0; for (int i = 0; i < n; i++) dc += sbuf[i];\
+    \ dc /= n;\n  const int slices = 8;\n  int len = n / slices;\n  double lowTotal\
+    \ = 0, highTotal = 0; float maxSlice = 0;\n  float lp = (float)(sbuf[0] - dc);\n\
+    \  for (int k = 0; k < slices; k++) {\n    double eL = 0; int base = k * len;\n\
+    \    for (int i = (k == 0 ? 1 : 0); i < len; i++) {\n      float x = (float)(sbuf[base\
+    \ + i] - dc);\n      lp += 0.1f * (x - lp);\n      eL += lp * lp;\n      float\
+    \ d = (float)sbuf[base + i] - (float)sbuf[base + i - 1];\n      highTotal += d\
+    \ * d;\n    }\n    lowTotal += eL;\n    float r = sqrtf((float)(eL / len));\n\
+    \    if (r > maxSlice) maxSlice = r;\n  }\n  lastChunk = sqrtf((float)(lowTotal\
+    \ / (len * slices)));\n  lastHigh = sqrtf((float)(highTotal / (len * slices)));\n\
+    \  lastSlice = maxSlice;\n  lastCrest = lastChunk > 1 ? maxSlice / lastChunk :\
+    \ 0;\n  lastRatio = lastChunk / fmaxf(lastHigh, 1.0f);\n  return true;\n}\nstatic\
+    \ void setLights() {\n  if (calibrating) { button_module.setColor(255, 160, 0);\
+    \ neopixel_grid.setAll(255, 160, 0); }\n  else if (detected) { button_module.setColor(255,\
+    \ 0, 0); neopixel_grid.setAll(255, 0, 0); }\n  else if (peerActive()) { button_module.setColor(200,\
+    \ 0, 255); neopixel_grid.setAll(200, 0, 255); }\n  else { button_module.setColor(0,\
+    \ 255, 0); neopixel_grid.clear(); neopixel_grid.setPixel(4, 0, 60, 0); }\n  button_module.on();\n\
+    \  neopixel_grid.show();\n}\nstatic void drawScreen() {\n  st7735_tft.clear();\n\
+    \  bool peer = !calibrating && !detected && peerActive();\n  uint16_t stateCol\
+    \ = calibrating ? ST7735_TFT::COLOR_YELLOW : detected ? ST7735_TFT::COLOR_RED\n\
+    \                    : peer ? ST7735_TFT::COLOR_MAGENTA : ST7735_TFT::COLOR_GREEN;\n\
+    \  st7735_tft.fillRect(0, 0, 80, 26, stateCol);\n  const char* label = calibrating\
+    \ ? \"LEARN..\" : detected ? \"TAP!\" : peer ? \"PIPE!\" : \"FLOW OK\";\n  st7735_tft.displayText(label,\
+    \ 4, 6, 2, ST7735_TFT::COLOR_BLACK);\n  st7735_tft.displayText(peer ? String(\"\
+    FROM \") + peerFrom : String(\"LEVEL\"), 4, 34, 1, ST7735_TFT::COLOR_WHITE);\n\
+    \  st7735_tft.displayText(String((int)lastSlice), 4, 44, 2, ST7735_TFT::COLOR_CYAN);\n\
+    \  float thr = threshold();\n  float full = isnan(thr) ? 3000.0f : thr * 2.0f;\n\
+    \  int barW = (int)constrain(lastSlice / full * 72.0f, 0.0f, 72.0f);\n  st7735_tft.drawLine(4,\
+    \ 66, 76, 66, ST7735_TFT::COLOR_BLUE);\n  st7735_tft.fillRect(4, 68, barW, 10,\
+    \ detected ? ST7735_TFT::COLOR_RED : ST7735_TFT::COLOR_GREEN);\n  if (!isnan(thr))\
+    \ st7735_tft.fillRect(4 + 36, 66, 2, 14, ST7735_TFT::COLOR_YELLOW);\n  st7735_tft.displayText(\"\
+    FLOW\", 4, 88, 1, ST7735_TFT::COLOR_WHITE);\n  st7735_tft.displayText(isnan(flowLevel)\
+    \ ? String(\"--\") : String((int)flowLevel), 4, 98, 1, ST7735_TFT::COLOR_WHITE);\n\
+    \  st7735_tft.displayText(\"TAPS\", 4, 112, 1, ST7735_TFT::COLOR_WHITE);\n  st7735_tft.displayText(String((unsigned)tapCount),\
+    \ 4, 122, 1, ST7735_TFT::COLOR_WHITE);\n  st7735_tft.displayText(\"ALL EVENTS\"\
+    , 4, 136, 1, ST7735_TFT::COLOR_WHITE);\n  st7735_tft.displayText(String((unsigned)eventCount),\
+    \ 4, 146, 1, ST7735_TFT::COLOR_WHITE);\n  st7735_tft.display();\n}\nstatic void\
+    \ printSettings() {\n  Serial.printf(\"{\\\"type\\\":\\\"settings\\\",\\\"payload\\\
+    \":{\\\"factor\\\":%.2f,\\\"margin\\\":%.0f,\\\"ratio\\\":%.2f,\\\"hits\\\":%d,\\\
+    \"flash_ms\\\":%u}}\\n\", factor, margin, minRatio, minHits, (unsigned)flashMs);\n\
+    }\n"
+  setup: 'st7735_tft.setRotation(2);
+
+    startCalibration();
+
+    setLights();
+
+    drawScreen();
+
+    '
+  loop: "// kommandon fr\xE5n dashboarden\nif (atech_action == \"calibrate\") { startCalibration();\
+    \ setLights(); atechDone(); }\nelse if (atech_action == \"sensitivity\") { float\
+    \ f = atech_value.toFloat(); if (f >= 1.2f && f <= 30.0f) factor = f; printSettings();\
+    \ atechDone(); }\nelse if (atech_action == \"ratio\") { float r = atech_value.toFloat();\
+    \ if (r >= 0 && r <= 50) minRatio = r; printSettings(); atechDone(); }\nelse if\
+    \ (atech_action == \"hits\") { int h = atech_value.toInt(); if (h >= 1 && h <=\
+    \ 10) minHits = h; printSettings(); atechDone(); }\nelse if (atech_action == \"\
+    settings\") { printSettings(); atechDone(); }\nelse if (atech_action == \"margin\"\
+    ) { float m = atech_value.toFloat(); if (m >= 0 && m <= 20000) margin = m; printSettings();\
+    \ atechDone(); }\nelse if (atech_action == \"flash\") { int h = atech_value.toInt();\
+    \ if (h >= 50 && h <= 10000) flashMs = h; printSettings(); atechDone(); }\nelse\
+    \ if (atech_action == \"stream\") { streaming = !(atech_value == \"off\" || atech_value\
+    \ == \"0\" || atech_value == \"false\"); atechDone(); }\nelse if (atech_action\
+    \ == \"reset_count\") { eventCount = 0; tapCount = 0; atechDone(); }\nelse if\
+    \ (atech_action == \"peer_alert\") {\n  peerUntil = millis() + 1500;\n  strncpy(peerFrom,\
+    \ atech_value.c_str(), sizeof(peerFrom) - 1); peerFrom[sizeof(peerFrom) - 1] =\
+    \ 0;\n  peerShown = true; setLights(); drawScreen();\n  Serial.printf(\"{\\\"\
+    type\\\":\\\"peer_alert\\\",\\\"payload\\\":{\\\"from\\\":\\\"%s\\\"}}\\n\", peerFrom);\n\
+    \  atechDone();\n}\n\n// temp och fukt var 2 s, i Atechs standardformat (dashboarden\
+    \ visar dem p\xE5 live-panelen)\nstatic EveryTimer ahtTimer;\nif (ahtTimer.ready(2000))\
+    \ {\n  Serial.printf(\"{\\\"type\\\":\\\"event\\\",\\\"payload\\\":{\\\"event_type\\\
+    \":\\\"sensor\\\",\\\"key\\\":\\\"aht20_temperature\\\",\\\"value\\\":%.1f}}\\\
+    n\", aht20.readTemperature());\n  Serial.printf(\"{\\\"type\\\":\\\"event\\\"\
+    ,\\\"payload\\\":{\\\"event_type\\\":\\\"sensor\\\",\\\"key\\\":\\\"aht20_humidity\\\
+    \",\\\"value\\\":%.1f}}\\n\", aht20.readHumidity());\n}\n\nif (button_module.wasPressed())\
+    \ {\n  Serial.println(\"{\\\"type\\\":\\\"button\\\",\\\"payload\\\":{\\\"pressed\\\
+    \":true}}\");\n  startCalibration(); setLights();\n}\n\nif (sampleTimer.ready(8))\
+    \ {\n  uint32_t now = millis();\n  bool fresh = analyseChunk();\n  bool stateChanged\
+    \ = false;\n  if (fresh) {\n    if (calibrating) {\n      calSum += lastChunk;\
+    \ calN++;\n      if (now - calStart >= 2000) {\n        calibrating = false;\n\
+    \        flowLevel = calN ? (float)(calSum / calN) : 0;\n        detected = false;\
+    \ stateChanged = true;\n        Serial.printf(\"{\\\"type\\\":\\\"calibration\\\
+    \",\\\"payload\\\":{\\\"state\\\":\\\"done\\\",\\\"flow_level\\\":%.0f,\\\"threshold\\\
+    \":%.0f}}\\n\", flowLevel, threshold());\n      }\n    } else if (!isnan(flowLevel))\
+    \ {\n      // fingeravtryck f\xF6r tr\xE4ning: alla block som sticker upp lite,\
+    \ plus vart 16:e block som tyst-exempel\n      blockNo++;\n      if (streaming\
+    \ && (lastSlice > flowLevel * 2.0f + 40.0f || blockNo % 16 == 0)) {\n        computeBands(lastN);\n\
+    \        Serial.printf(\"{\\\"type\\\":\\\"features\\\",\\\"payload\\\":{\\\"\
+    level\\\":%.0f,\\\"chunk\\\":%.0f,\\\"high\\\":%.0f,\\\"ratio\\\":%.2f,\\\"sharpness\\\
+    \":%.2f,\\\"flow_level\\\":%.0f,\\\"b\\\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]}}\\\
+    n\",\n                      lastSlice, lastChunk, lastHigh, lastRatio, lastCrest,\
+    \ flowLevel,\n                      bands[0], bands[1], bands[2], bands[3], bands[4],\
+    \ bands[5], bands[6], bands[7]);\n      }\n      float thr = threshold();\n  \
+    \    bool hit = lastSlice > thr && lastRatio >= minRatio;\n      hits = hit ?\
+    \ hits + 1 : 0;\n      eventLoud = hits >= minHits || (detected && hit);\n   \
+    \   if (eventLoud) {\n        lastLoudMs = now;\n        if (!detected) {\n  \
+    \        detected = true; eventStartMs = now; eventCount++;\n          bool tap\
+    \ = lastCrest >= 1.8f;\n          if (tap) tapCount++;\n          stateChanged\
+    \ = true;\n          Serial.printf(\"{\\\"type\\\":\\\"tap_detected\\\",\\\"payload\\\
+    \":{\\\"kind\\\":\\\"%s\\\",\\\"level\\\":%.0f,\\\"flow_level\\\":%.0f,\\\"threshold\\\
+    \":%.0f,\\\"sharpness\\\":%.2f,\\\"ratio\\\":%.2f,\\\"count\\\":%u}}\\n\",\n \
+    \                       tap ? \"tap\" : \"sound\", lastSlice, flowLevel, thr,\
+    \ lastCrest, lastRatio, (unsigned)eventCount);\n        }\n        if (now - eventStartMs\
+    \ > 10000) flowLevel = flowLevel * 0.98f + lastChunk * 0.02f;\n      } else if\
+    \ (lastChunk < flowLevel * 2.0f) {\n        // l\xE4r bara in tyst bakgrund: annars\
+    \ kryper gr\xE4nsen upp under knackningar och burken missas\n        flowLevel\
+    \ = flowLevel * 0.99f + lastChunk * 0.01f;\n      } else {\n        flowLevel\
+    \ = flowLevel * 0.999f + lastChunk * 0.001f;\n      }\n    }\n  }\n  if (detected\
+    \ && !eventLoud && now - lastLoudMs >= flashMs) {\n    detected = false; stateChanged\
+    \ = true;\n    Serial.printf(\"{\\\"type\\\":\\\"tap_ended\\\",\\\"payload\\\"\
+    :{\\\"duration_ms\\\":%u}}\\n\", (unsigned)(now - eventStartMs));\n  }\n  if (peerShown\
+    \ && !peerActive()) { peerShown = false; stateChanged = true; }\n  if (stateChanged)\
+    \ setLights();\n  if (reportTimer.ready(100) && streaming) {\n    float thr2 =\
+    \ threshold();\n    Serial.printf(\"{\\\"type\\\":\\\"tube_sound\\\",\\\"payload\\\
+    \":{\\\"level\\\":%.0f,\\\"chunk\\\":%.0f,\\\"high\\\":%.0f,\\\"ratio\\\":%.2f,\\\
+    \"sharpness\\\":%.2f,\\\"flow_level\\\":%s,\\\"threshold\\\":%s,\\\"detected\\\
+    \":%s}}\\n\",\n                  lastSlice, lastChunk, lastHigh, lastRatio, lastCrest,\n\
+    \                  isnan(flowLevel) ? \"null\" : String((int)flowLevel).c_str(),\n\
+    \                  isnan(thr2) ? \"null\" : String((int)thr2).c_str(),\n     \
+    \             detected ? \"true\" : \"false\");\n  }\n  if (stateChanged || drawTimer.ready(250))\
+    \ drawScreen();\n}\n"
