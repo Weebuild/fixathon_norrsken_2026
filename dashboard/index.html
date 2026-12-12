@@ -188,7 +188,7 @@
         <div id="dStatus"></div>
       </div>
       <div class="valve-row"><span id="dValve"></span><button id="btnValve">Stäng ventil</button></div>
-      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng ventilen automatiskt vid Läcka (gäller inte sprinkler, spill- och dagvatten)</label>
+      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng zonventilen automatiskt vid Läcka. Gäller bara inne i husen och kräver att ljud och fukt är överens. I marknätet föreslås avstängning och driften bekräftar. Sprinkler stängs aldrig.</label>
       <div class="chart" id="cRisk"><div class="ct"><span>Läckagerisk (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cNoise"><div class="ct"><span>Ljudnivå i röret (dB, akustisk läckagesignal)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cHum"><div class="ct"><span>Luftfuktighet vid sensorn (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
@@ -364,7 +364,8 @@ function scoreRisk(s) {
     const sd = Math.max(std(ref), key === 'temp' ? 0.3 : key === 'vib' ? 0.01 : 1);
     return Math.max(0, sign * (recent - mean(ref)) / sd);
   };
-  const x = 0.55 * z('noise') + 0.45 * z('hum') + 0.35 * z('temp', -1) + 0.25 * z('vib') - 5;
+  s.zN = z('noise'); s.zH = z('hum');
+  const x = 0.55 * s.zN + 0.45 * s.zH + 0.35 * z('temp', -1) + 0.25 * z('vib') - 5;
   return 100 / (1 + Math.exp(-x));
 }
 function tick() {
@@ -392,7 +393,11 @@ function tick() {
     s.estPeak = Math.max(s.estPeak, s.estFlow);
     if (s.leakStartAt && !s.detectedAt && s.risk >= 60) s.detectedAt = now;
     if (s.risk >= 80 && !s.critAt) s.critAt = now;
-    if (autoShut && VALVE_SYS.has(s.sys) && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500) closeValve(s, true);
+    const pol = valvePolicy(s);
+    // I husen: stäng zonventilen automatiskt, men bara när två oberoende signaler (ljud och fukt) är överens.
+    if (pol === 'auto' && autoShut && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500 && s.zN > 3 && s.zH > 3) closeValve(s, 'auto');
+    // I marknätet: föreslå avstängning, driften bekräftar.
+    if (pol === 'confirm' && s.critAt && !s.proposedAt && !s.valveClosed) { s.proposedAt = now; logNote(s, 'Avstängning föreslagen, väntar på drift', '#f18a59', '?'); }
   }
   tickMeters();
   updateLocMarkers();
@@ -401,16 +406,21 @@ function tick() {
 
 /* =================== Läcka, ventil, lokalisering =================== */
 function startLeak(s) {
-  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null });
+  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null });
   lastIncidentId = s.id; pickLoc(s);
 }
-function closeValve(s, auto) {
-  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0;
-  logNote(s, auto ? 'Ventil stängd automatiskt' : 'Ventil stängd manuellt', '#338ced', '■');
+// auto: zonventil i ett hus. confirm: sektioneringsventil i marknätet (driften bekräftar). alarm: ingen avstängning av systemet.
+function valvePolicy(s) {
+  if (!VALVE_SYS.has(s.sys)) return 'alarm';
+  return s.mode === 'building' ? 'auto' : 'confirm';
+}
+function closeValve(s, how) {
+  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0; s.closedBy = how;
+  logNote(s, how === 'auto' ? 'Zonventil stängd automatiskt' : how === 'confirmed' ? 'Avstängning bekräftad av drift' : 'Ventil stängd manuellt', '#338ced', '■');
   if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, 200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
 function openValve(s) {
-  s.valveClosed = false; s.closedAt = null; s.critAt = null;
+  s.valveClosed = false; s.closedAt = null; s.critAt = null; s.proposedAt = null; s.closedBy = null;
   logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
   if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
@@ -571,7 +581,7 @@ function setLiveChip() {
 }
 function resetSensor(s) {
   for (const k in s.hist) s.hist[k] = [];
-  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null });
+  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null });
 }
 
 /* =================== Three.js-grund =================== */
@@ -1146,9 +1156,14 @@ function renderDetail() {
   document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
   document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'kalibrerar…' : `${s.risk.toFixed(0)} %`;
   document.getElementById('dStatus').innerHTML = statusHTML(st);
-  const vb = document.getElementById('btnValve'), canValve = VALVE_SYS.has(s.sys) || s.sys === 'sp';
-  document.getElementById('dValve').innerHTML = canValve ? `Avstängningsventil: <b>${s.valveClosed ? 'stängd' : 'öppen'}</b>` : 'Självfallsledning, ingen ventil: larm går till drift';
-  vb.disabled = !canValve; vb.textContent = s.valveClosed ? 'Öppna ventil' : 'Stäng ventil';
+  const vb = document.getElementById('btnValve'), pol = valvePolicy(s), state = `<b>${s.valveClosed ? 'stängd' : 'öppen'}</b>`;
+  document.getElementById('dValve').innerHTML =
+    pol === 'auto' ? `Motorstyrd zonventil: ${state}`
+    : pol === 'confirm' ? `Sektioneringsventil i marknätet: ${state}${s.proposedAt && !s.valveClosed ? ' · <b style="color:#f18a59">avstängning föreslagen</b>' : ''}`
+    : s.sys === 'sp' ? 'Sprinkler stängs aldrig av systemet (brandskydd): larm till drift'
+    : s.sys === 'geo' ? 'Köldbärarkrets: larm till drift' : 'Självfallsledning, ingen ventil: larm till drift';
+  vb.disabled = pol === 'alarm';
+  vb.textContent = s.valveClosed ? 'Öppna ventil' : pol === 'confirm' ? (s.proposedAt ? 'Bekräfta avstängning' : 'Stäng ventil (drift)') : 'Stäng ventil';
   const h = s.hist;
   lineChart('cRisk', h.risk, h.t, { min: 0, max: 100, unit: '%', digits: 0, threshold: 60 });
   lineChart('cNoise', h.noise, h.t, { unit: 'dB' });
@@ -1224,12 +1239,16 @@ function renderSave() {
   let h = `<div><b>${s.id} · ${s.name}</b></div>`;
   h += row('AI-uppskattat läckflöde', `${fmtNum(s.estPeak, 2)} l/s`);
   h += row('Upptäckt efter', sec(s.detectedAt));
-  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}` : VALVE_SYS.has(s.sys) ? (s.valveClosed ? 'stängd' : 'öppen') : 'ingen, larm till drift');
+  const pol = valvePolicy(s);
+  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}${s.closedBy === 'auto' ? ' (automatiskt)' : ' (av drift)'}`
+    : pol === 'confirm' ? (s.proposedAt ? 'föreslagen, väntar på drift' : 'öppen')
+    : pol === 'auto' ? (s.critAt && !(s.zN > 3 && s.zH > 3) ? 'öppen, väntar på andra signal' : 'öppen')
+    : 'ingen avstängning, larm till drift');
   if (WATER_SYS.has(s.sys)) {
     const without = s.estPeak * D * 86400;
     h += row('Förlorat vatten', `${fmtL(s.lostL)} liter`);
     h += row(`Utan sensorer (${D} dygn)`, `≈ ${fmtL(without)} liter`);
-    h += row('Sparat', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
+    h += row(s.closedAt ? 'Sparat' : 'Sparas om den stängs nu', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
   } else h += row('Påverkan', s.sys === 'geo' ? 'köldbärare i mark' : 'fukt- och miljöskada');
   el.innerHTML = h;
 }
@@ -1289,7 +1308,7 @@ document.getElementById('btnReset').onclick = () => {
   document.getElementById('incident').innerHTML = '<span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span>';
   updateLocMarkers(); updateUI();
 };
-document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, false); updateUI(); };
+document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, valvePolicy(s) === 'confirm' ? 'confirmed' : 'manual'); updateUI(); };
 document.getElementById('btnHidden').onclick = () => { METERS[mode].hidden = !METERS[mode].hidden; updateUI(); };
 document.getElementById('autoShut').onchange = e => { autoShut = e.target.checked; };
 document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
