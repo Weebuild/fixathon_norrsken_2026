@@ -417,12 +417,12 @@ function valvePolicy(s) {
 function closeValve(s, how) {
   s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0; s.closedBy = how;
   logNote(s, how === 'auto' ? 'Zonventil stängd automatiskt' : how === 'confirmed' ? 'Avstängning bekräftad av drift' : 'Ventil stängd manuellt', '#338ced', '■');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, 200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
 }
 function openValve(s) {
   s.valveClosed = false; s.closedAt = null; s.critAt = null; s.proposedAt = null; s.closedBy = null;
   logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
-  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
+  if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -VALVE_SPEED); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), VALVE_MS); }
 }
 function pickLoc(s) {
   const view = VIEWS[s.mode];
@@ -501,6 +501,8 @@ function logRaw(line) { rawLines.push(line); if (rawLines.length > 40) rawLines.
 let serialWriter = null;
 // Instansnamn för actions (neopixel_fill, valve_speed, spk_play_rtttl). Uppdateras från kortets boot-rad.
 const INST = { neopixel: 'neopixel', dc_motor: 'valve', speaker: 'spk' };
+// Klämventilen (cad/): kammen ska vridas ett halvt varv. Kalibrera med `atech send valve_speed 150` + `atech send valve_stop`.
+const VALVE_SPEED = 150, VALVE_MS = 1200;
 function handleEvent(msg) {
   // Atech-kortet skickar {"type":"event","payload":{"event_type","key","value","source"}}; ack-rader ignoreras.
   // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions (se INST).
