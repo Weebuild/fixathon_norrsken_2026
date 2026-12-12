@@ -1,13 +1,15 @@
 # Läckdetektorn från main.cpp (Elias), portad till Atech SDK så att den kan flashas med `atech upload lackdetektor`.
-# Samma firmware på båda korten. PORTARNA: ändra så att de stämmer med korten (kör `atech view lackdetektor`).
+# Samma firmware på båda korten. Portarna är tagna från en bild på kort 1 (12 dec):
+# skärm vänster 2-3, LED-grid mitten 7, mikrofon uppe till höger 9-10, knapp 13, temp/fukt 14.
 name: lackdetektor
 board: 14port
 feedback: false
 modules:
-  - {id: st7735_tft, instance: st7735_tft,    ports: [1, 2]}
-  - {id: microphone, instance: microphone,    ports: [3, 4]}
-  - {id: button,     instance: button_module, port: 5}
-  - {id: neopixel,   instance: neopixel_grid, port: 6}
+  - {id: st7735_tft, instance: st7735_tft,    ports: [2, 3]}
+  - {id: neopixel,   instance: neopixel_grid, port: 7}
+  - {id: microphone, instance: microphone,    ports: [9, 10]}
+  - {id: button,     instance: button_module, port: 13}
+  - {id: aht20,      instance: aht20,         port: 14}
 code:
   globals: |
     // ---- detection state (se main.cpp för förklaring) ----
@@ -110,6 +112,13 @@ code:
       peerShown = true; setLights(); drawScreen();
       Serial.printf("{\"type\":\"peer_alert\",\"payload\":{\"from\":\"%s\"}}\n", peerFrom);
       atechDone();
+    }
+
+    // temp och fukt var 2 s, i Atechs standardformat (dashboarden visar dem på live-panelen)
+    static EveryTimer ahtTimer;
+    if (ahtTimer.ready(2000)) {
+      Serial.printf("{\"type\":\"event\",\"payload\":{\"event_type\":\"sensor\",\"key\":\"aht20_temperature\",\"value\":%.1f}}\n", aht20.readTemperature());
+      Serial.printf("{\"type\":\"event\",\"payload\":{\"event_type\":\"sensor\",\"key\":\"aht20_humidity\",\"value\":%.1f}}\n", aht20.readHumidity());
     }
 
     if (button_module.wasPressed()) {
