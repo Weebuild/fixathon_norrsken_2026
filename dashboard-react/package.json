@@ -1,0 +1,21 @@
+{
+  "name": "lackagevakt-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "copy-villa": "node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').copyFileSync('../dashboard/villa.html','public/villa.html')\"",
+    "dev": "npm run copy-villa && vite",
+    "build": "npm run copy-villa && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}
