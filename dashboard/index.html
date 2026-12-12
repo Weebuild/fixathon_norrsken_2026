@@ -123,6 +123,26 @@
   .auto { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .lbl.loc { border-color: #dc3c3d; color: #fff; background: rgba(70,16,16,.88); font-size: 10.5px; }
   #nResult b { color: var(--text-primary); }
+  /* Live-kort: speglar Atech-kortet i realtid */
+  #liveCard { border-color: #2f4a66; }
+  #liveCard .lhead { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 6px; }
+  .lstate { font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 6px; color: #111; background: #555; transition: background .15s; }
+  .lstate.ok { background: #0aac23; } .lstate.tap { background: #dc3c3d; color: #fff; } .lstate.learn { background: #fbb315; } .lstate.off { background: #3a3d44; color: var(--text-secondary); }
+  #liveCanvas { width: 100%; height: 130px; display: block; border-radius: 6px; background: #121315; }
+  .lrow { display: grid; grid-template-columns: 84px 1fr; gap: 10px; margin-top: 8px; align-items: start; }
+  #boardScreen { width: 80px; height: 160px; border: 2px solid #3a3d44; border-radius: 4px; image-rendering: pixelated; background: #000; }
+  .lgrid { display: grid; grid-template-columns: repeat(3, 16px); gap: 4px; }
+  .lgrid i { width: 16px; height: 16px; border-radius: 4px; background: #222; transition: background .12s, box-shadow .12s; }
+  .lbtn { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #555; background: #222; transition: background .12s, box-shadow .12s, transform .08s; }
+  .lbtn.press { transform: scale(.82); }
+  .lhw { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .lhw .note { display: block; margin-bottom: 3px; }
+  .lvals { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; }
+  .lvals b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .lctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+  .lctl input[type=range] { width: 110px; }
+  .flashpulse { animation: fp .5s ease-out; }
+  @keyframes fp { from { box-shadow: 0 0 0 3px #dc3c3d; } to { box-shadow: 0 0 0 0 transparent; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -157,6 +177,35 @@
   </section>
 
   <aside>
+    <div class="card" id="liveCard">
+      <div class="lhead"><h2>Live från Atech-kortet</h2><span class="lstate off" id="lState">EJ ANSLUTET</span></div>
+      <canvas id="liveCanvas"></canvas>
+      <div class="note" id="liveLegend" style="margin-top:3px"><span style="color:#5fd0ff">━ ljudnivå i röret</span> · <span style="color:#fbb315">┅ larmgräns</span> · <span style="color:#9c9c9c">━ inlärt flöde</span> · senaste 20 s</div>
+      <div class="lrow">
+        <div><span class="note">Kortets skärm</span><canvas id="boardScreen" width="80" height="160"></canvas></div>
+        <div>
+          <div class="lhw">
+            <div><span class="note">LED-grid</span><div class="lgrid" id="lGrid"></div></div>
+            <div><span class="note">Knapp</span><div class="lbtn" id="lBtn"></div></div>
+          </div>
+          <div class="lvals">
+            <span class="note">Ljud</span><b id="lvLevel">–</b>
+            <span class="note">Skärpa</span><b id="lvSharp">–</b>
+            <span class="note">Knackar / ljud</span><b id="lvCount">–</b>
+            <span class="note">Fukt</span><b id="lvHum">–</b>
+            <span class="note">Temp</span><b id="lvTemp">–</b>
+            <span class="note">Datatakt</span><b id="lvRate">–</b>
+          </div>
+        </div>
+      </div>
+      <div class="lctl">
+        <button id="btnCal">Kalibrera flöde</button>
+        <label>Känslighet <input type="range" id="lSens" min="1.2" max="10" step="0.1" value="3"> <span id="lSensV">3,0</span></label>
+        <button id="btnResetCnt">Nollställ</button>
+        <button id="btnFakeBoard" title="Kör live-kortet med simulerad data om hårdvaran krånglar">Demo utan kort</button>
+      </div>
+    </div>
+
     <div class="card save" id="saveCard">
       <h2>Vattenbesparing</h2>
       <div class="note">Prognos för LTH-campus per år</div>
@@ -188,7 +237,7 @@
         <div id="dStatus"></div>
       </div>
       <div class="valve-row"><span id="dValve"></span><button id="btnValve">Stäng ventil</button></div>
-      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng ventilen automatiskt vid Läcka (gäller inte sprinkler, spill- och dagvatten)</label>
+      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng zonventilen automatiskt vid Läcka. Gäller bara inne i husen och kräver att ljud och fukt är överens. I marknätet föreslås avstängning och driften bekräftar. Sprinkler stängs aldrig.</label>
       <div class="chart" id="cRisk"><div class="ct"><span>Läckagerisk (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cNoise"><div class="ct"><span>Ljudnivå i röret (dB, akustisk läckagesignal)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cHum"><div class="ct"><span>Luftfuktighet vid sensorn (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
@@ -364,13 +413,14 @@ function scoreRisk(s) {
     const sd = Math.max(std(ref), key === 'temp' ? 0.3 : key === 'vib' ? 0.01 : 1);
     return Math.max(0, sign * (recent - mean(ref)) / sd);
   };
-  const x = 0.55 * z('noise') + 0.45 * z('hum') + 0.35 * z('temp', -1) + 0.25 * z('vib') - 5;
+  s.zN = z('noise'); s.zH = z('hum');
+  const x = 0.55 * s.zN + 0.45 * s.zH + 0.35 * z('temp', -1) + 0.25 * z('vib') - 5;
   return 100 / (1 + Math.exp(-x));
 }
 function tick() {
   const now = Date.now();
   for (const s of sensors) {
-    const useLive = s.id === liveIdFor(mode) && liveConnected && now - s.lastLive < 3000;
+    const useLive = s.id === liveIdFor(mode) && (liveConnected || LB.fake) && now - s.lastLive < 3000;
     const r = useLive ? { ...simulate(s), ...liveValues } : simulate(s);
     s.cur = r;
     push(s.hist.t, now);
@@ -392,7 +442,11 @@ function tick() {
     s.estPeak = Math.max(s.estPeak, s.estFlow);
     if (s.leakStartAt && !s.detectedAt && s.risk >= 60) s.detectedAt = now;
     if (s.risk >= 80 && !s.critAt) s.critAt = now;
-    if (autoShut && VALVE_SYS.has(s.sys) && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500) closeValve(s, true);
+    const pol = valvePolicy(s);
+    // I husen: stäng zonventilen automatiskt, men bara när två oberoende signaler (ljud och fukt) är överens.
+    if (pol === 'auto' && autoShut && s.critAt && !s.valveClosed && !s.closedAt && now - s.critAt > 2500 && s.zN > 3 && s.zH > 3) closeValve(s, 'auto');
+    // I marknätet: föreslå avstängning, driften bekräftar.
+    if (pol === 'confirm' && s.critAt && !s.proposedAt && !s.valveClosed) { s.proposedAt = now; logNote(s, 'Avstängning föreslagen, väntar på drift', '#f18a59', '?'); }
   }
   tickMeters();
   updateLocMarkers();
@@ -401,16 +455,21 @@ function tick() {
 
 /* =================== Läcka, ventil, lokalisering =================== */
 function startLeak(s) {
-  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null });
+  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null });
   lastIncidentId = s.id; pickLoc(s);
 }
-function closeValve(s, auto) {
-  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0;
-  logNote(s, auto ? 'Ventil stängd automatiskt' : 'Ventil stängd manuellt', '#338ced', '■');
+// auto: zonventil i ett hus. confirm: sektioneringsventil i marknätet (driften bekräftar). alarm: ingen avstängning av systemet.
+function valvePolicy(s) {
+  if (!VALVE_SYS.has(s.sys)) return 'alarm';
+  return s.mode === 'building' ? 'auto' : 'confirm';
+}
+function closeValve(s, how) {
+  s.valveClosed = true; s.closedAt = Date.now(); s.leakTarget = 0; s.closedBy = how;
+  logNote(s, how === 'auto' ? 'Zonventil stängd automatiskt' : how === 'confirmed' ? 'Avstängning bekräftad av drift' : 'Ventil stängd manuellt', '#338ced', '■');
   if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, 200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
 function openValve(s) {
-  s.valveClosed = false; s.closedAt = null; s.critAt = null;
+  s.valveClosed = false; s.closedAt = null; s.critAt = null; s.proposedAt = null; s.closedBy = null;
   logNote(s, 'Ventil öppnad igen', '#9c9c9c', '○');
   if (s.id === liveIdFor(mode) && liveConnected) { sendAction(`${INST.dc_motor}_speed`, -200); setTimeout(() => sendAction(`${INST.dc_motor}_stop`), 1500); }
 }
@@ -496,8 +555,10 @@ function handleEvent(msg) {
   // Boot-raden listar modulerna: då lär vi oss instansnamnen för actions (se INST).
   if (msg.type === 'boot') { for (const m of msg.payload?.modules ?? []) if (m.module in INST) INST[m.module] = m.instance; return; }
   if (msg.type === 'ack') { ackNext(); return; }
+  if (LIVE_TYPES.has(msg.type)) { liveBoardMsg(msg); return; }
   if (msg.type && msg.type !== 'event') return;
   const ev = msg.payload ?? msg;
+  liveStdEvent(ev);
   const s = sensorById[liveIdFor(mode)];
   const key = String(ev.key ?? ev.event_type ?? '').toLowerCase();
   const val = ev.value;
@@ -571,8 +632,169 @@ function setLiveChip() {
 }
 function resetSensor(s) {
   for (const k in s.hist) s.hist[k] = [];
-  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null });
+  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null });
 }
+
+/* =================== Live-kort: kortets egen ljuddetektor (main.cpp) =================== */
+// main.cpp skickar egna rader (inte Atech-standard):
+//   tube_sound   var 100 ms: {level, chunk, sharpness, flow_level, threshold, detected}
+//   tap_detected / tap_ended, calibration {state: started|done}, settings, boot, button (om firmware skickar det)
+// Dashboarden ritar dem varje bildruta (requestAnimationFrame), inte en gång per tick.
+const LIVE_TYPES = new Set(['tube_sound', 'tap_detected', 'tap_ended', 'calibration', 'settings', 'button']);
+const LB = {
+  pts: [], win: 20000, last: null, detected: false, calibrating: false, flow: null, thr: null,
+  taps: 0, events: 0, hum: null, temp: null, lastAt: 0, rate: 0, rateN: 0, rateT: 0, fake: false, btnAt: 0,
+  active() { return Date.now() - this.lastAt < 1500; },
+};
+function liveBoardMsg(msg) {
+  const p = msg.payload ?? {}, now = Date.now();
+  LB.lastAt = now;
+  const s = sensorById[liveIdFor(mode)];
+  switch (msg.type) {
+    case 'tube_sound': {
+      LB.last = p; LB.detected = !!p.detected;
+      if (p.flow_level != null) LB.flow = +p.flow_level;
+      if (p.threshold != null) LB.thr = +p.threshold;
+      LB.pts.push({ t: now, v: +p.level || 0, thr: LB.thr, flow: LB.flow, det: LB.detected });
+      while (LB.pts.length && now - LB.pts[0].t > LB.win + 1000) LB.pts.shift();
+      LB.rateN++;
+      // AI-modellen: chunk-nivån blir rörets ljudnivå (dB) för live-noden
+      liveValues.noise = 20 * Math.log10(Math.max(+p.chunk || +p.level || 1, 1));
+      if (s) s.lastLive = now;
+      break;
+    }
+    case 'tap_detected':
+      LB.detected = true; LB.events = p.count ?? LB.events + 1; if (p.kind === 'tap') LB.taps++;
+      if (s) logNote(s, p.kind === 'tap' ? `Knack i röret (skärpa ${(+p.sharpness || 0).toFixed(1)})` : 'Ovanligt ljud i röret', '#dc3c3d', '♪');
+      document.getElementById('liveCard').classList.remove('flashpulse'); void document.getElementById('liveCard').offsetWidth;
+      document.getElementById('liveCard').classList.add('flashpulse');
+      break;
+    case 'tap_ended': LB.detected = false; break;
+    case 'calibration':
+      LB.calibrating = p.state === 'started';
+      if (p.state === 'started') { LB.btnAt = now; LB.pts.length = 0; }
+      if (p.state === 'done') { LB.flow = +p.flow_level; LB.thr = +p.threshold; if (s) logNote(s, `Kortet har lärt sig flödet (${LB.flow.toFixed(0)}), larmgräns ${LB.thr.toFixed(0)}`, '#338ced', '✓'); }
+      break;
+    case 'settings': if (p.factor) { lSens.value = p.factor; lSensV.textContent = fmtNum(p.factor, 1); } break;
+    case 'button': LB.btnAt = now; break;
+  }
+}
+// Atech-standardevents (aht20, button) som också ska synas på live-kortet
+function liveStdEvent(ev) {
+  const key = String(ev.key ?? '').toLowerCase(), v = ev.value;
+  if (/hum/.test(key)) LB.hum = +v;
+  else if (/temp/.test(key)) LB.temp = +v;
+  else if (/^button|_button$|btn/.test(key) && +v === 1) LB.btnAt = Date.now();
+  if (v && typeof v === 'object') { if ('humidity' in v) LB.hum = +v.humidity; if ('temperature' in v) LB.temp = +v.temperature; }
+  if (key) LB.lastAt = Date.now();
+}
+const lCanvas = document.getElementById('liveCanvas'), lctx = lCanvas.getContext('2d');
+const bScreen = document.getElementById('boardScreen'), bctx = bScreen.getContext('2d');
+const lGrid = document.getElementById('lGrid'), lBtn = document.getElementById('lBtn');
+for (let i = 0; i < 9; i++) lGrid.appendChild(document.createElement('i'));
+const lSens = document.getElementById('lSens'), lSensV = document.getElementById('lSensV');
+let lastLiveDraw = 0;
+function drawLive() {
+  const now = Date.now();
+  if (now - LB.rateT >= 1000) { LB.rate = LB.rateN * 1000 / Math.max(1, now - LB.rateT || 1000); LB.rateN = 0; LB.rateT = now; }
+  const on = LB.active();
+  // status (samma ord som kortets skärm)
+  const st = document.getElementById('lState');
+  const [cls, txt] = !on ? ['off', liveConnected ? 'VÄNTAR PÅ DATA' : 'EJ ANSLUTET'] : LB.calibrating ? ['learn', 'LÄR SIG FLÖDET'] : LB.detected ? ['tap', 'KNACK / LJUD!'] : ['ok', 'FLÖDE OK'];
+  if (st.className !== 'lstate ' + cls) st.className = 'lstate ' + cls;
+  if (st.textContent !== txt) st.textContent = txt;
+  // lampor: speglar setLights() i main.cpp
+  const col = !on ? '#222' : LB.calibrating ? '#ffa000' : LB.detected ? '#ff2020' : null;
+  [...lGrid.children].forEach((c, i) => {
+    const bg = col ?? (i === 4 ? '#00b030' : '#1a1a1a');
+    c.style.background = bg; c.style.boxShadow = bg === '#222' || bg === '#1a1a1a' ? 'none' : `0 0 8px ${bg}`;
+  });
+  const bcol = !on ? '#222' : LB.calibrating ? '#ffa000' : LB.detected ? '#ff2020' : '#00d040';
+  lBtn.style.background = bcol; lBtn.style.boxShadow = on ? `0 0 10px ${bcol}` : 'none';
+  lBtn.classList.toggle('press', now - LB.btnAt < 250);
+  // siffror
+  const L = LB.last;
+  document.getElementById('lvLevel').textContent = L ? fmtNum(+L.level) : '–';
+  document.getElementById('lvSharp').textContent = L ? fmtNum(+L.sharpness, 2) : '–';
+  document.getElementById('lvCount').textContent = on || LB.events ? `${LB.taps} / ${LB.events}` : '–';
+  document.getElementById('lvHum').textContent = LB.hum != null ? `${fmtNum(LB.hum, 1)} %` : 'ingen sensor';
+  document.getElementById('lvTemp').textContent = LB.temp != null ? `${fmtNum(LB.temp, 1)} °C` : 'ingen sensor';
+  document.getElementById('lvRate').textContent = on ? `${fmtNum(LB.rate, 0)} rader/s` : '–';
+  drawLiveChart(now);
+  if (now - lastLiveDraw > 100) { lastLiveDraw = now; drawBoardScreen(on); }
+}
+function drawLiveChart(now) {
+  const W = lCanvas.clientWidth, H = lCanvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (!W) return;
+  if (lCanvas.width !== Math.round(W * dpr)) { lCanvas.width = Math.round(W * dpr); lCanvas.height = Math.round(H * dpr); }
+  const c = lctx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const pts = LB.pts;
+  // skala: max av nivå och larmgräns, mjukt
+  let hi = 100; for (const p of pts) hi = Math.max(hi, p.v, (p.thr ?? 0) * 1.15);
+  LB.hiS = LB.hiS ? LB.hiS + (hi - LB.hiS) * 0.08 : hi;
+  const top = LB.hiS * 1.1;
+  const x = t => W - (now - t) / LB.win * W, y = v => H - 4 - (v / top) * (H - 10);
+  c.strokeStyle = '#26282c'; c.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(0, H * i / 4); c.lineTo(W, H * i / 4); c.stroke(); }
+  // röda band där kortet larmade
+  c.fillStyle = 'rgba(220,60,61,0.22)';
+  for (let i = 1; i < pts.length; i++) if (pts[i].det) c.fillRect(x(pts[i - 1].t), 0, Math.max(1, x(pts[i].t) - x(pts[i - 1].t)), H);
+  const line = (key, color, dash, w) => {
+    c.beginPath(); c.setLineDash(dash); c.strokeStyle = color; c.lineWidth = w; let started = false;
+    for (const p of pts) { if (p[key] == null) continue; const X = x(p.t), Y = y(p[key]); started ? c.lineTo(X, Y) : c.moveTo(X, Y); started = true; }
+    c.stroke(); c.setLineDash([]);
+  };
+  line('flow', '#9c9c9c', [], 1.2);
+  line('thr', '#fbb315', [5, 4], 1.5);
+  c.shadowColor = '#5fd0ff'; c.shadowBlur = 6; line('v', '#5fd0ff', [], 2); c.shadowBlur = 0;
+  if (pts.length) { const p = pts[pts.length - 1]; c.fillStyle = p.det ? '#ff4040' : '#5fd0ff'; c.beginPath(); c.arc(x(p.t), y(p.v), 3.5, 0, 7); c.fill(); }
+  else { c.fillStyle = '#9c9c9c'; c.font = '12px system-ui'; c.textAlign = 'center';
+    c.fillText(liveConnected ? 'Väntar på tube_sound från kortet…' : 'Anslut kortet eller tryck "Demo utan kort"', W / 2, H / 2); }
+}
+// Spegel av kortets 80x160-skärm (drawScreen() i main.cpp)
+function drawBoardScreen(on) {
+  const c = bctx; c.fillStyle = '#000'; c.fillRect(0, 0, 80, 160);
+  if (!on) { c.fillStyle = '#444'; c.font = '9px monospace'; c.fillText('ingen data', 12, 82); return; }
+  const col = LB.calibrating ? '#ffff00' : LB.detected ? '#ff0000' : '#00ff00';
+  c.fillStyle = col; c.fillRect(0, 0, 80, 26);
+  c.fillStyle = '#000'; c.font = 'bold 13px monospace'; c.fillText(LB.calibrating ? 'LEARN..' : LB.detected ? 'TAP!' : 'FLOW OK', 4, 18);
+  c.font = '8px monospace'; c.fillStyle = '#fff'; c.fillText('LEVEL', 4, 41);
+  c.fillStyle = '#00ffff'; c.font = 'bold 14px monospace'; c.fillText(String(Math.round(+LB.last?.level || 0)), 4, 60);
+  const full = LB.thr ? LB.thr * 2 : 3000, bw = Math.max(0, Math.min(72, (+LB.last?.level || 0) / full * 72));
+  c.fillStyle = '#0000ff'; c.fillRect(4, 66, 72, 1);
+  c.fillStyle = LB.detected ? '#ff0000' : '#00ff00'; c.fillRect(4, 68, bw, 10);
+  if (LB.thr) { c.fillStyle = '#ffff00'; c.fillRect(40, 66, 2, 14); }
+  c.fillStyle = '#fff'; c.font = '8px monospace';
+  c.fillText('FLOW', 4, 95); c.fillText(LB.flow == null ? '--' : String(Math.round(LB.flow)), 4, 105);
+  c.fillText('TAPS', 4, 119); c.fillText(String(LB.taps), 4, 129);
+  c.fillText('ALL EVENTS', 4, 143); c.fillText(String(LB.events), 4, 153);
+}
+// Kontroller mot kortet (kommandona i main.cpp)
+document.getElementById('btnCal').onclick = () => { LB.btnAt = Date.now(); if (LB.fake) fakeCalibrate(); else sendAction('calibrate', ''); };
+lSens.oninput = () => { lSensV.textContent = fmtNum(+lSens.value, 1); };
+lSens.onchange = () => { if (LB.fake) fake.factor = +lSens.value; else sendAction('sensitivity', String(lSens.value)); };
+document.getElementById('btnResetCnt').onclick = () => { LB.taps = 0; LB.events = 0; if (!LB.fake) sendAction('reset_count', ''); };
+// Reservdemo: samma rader som main.cpp skulle skicka, 10 per sekund. Klicka på grafen för att "knacka".
+const fake = { timer: null, flow: 300, factor: 3, margin: 40, burst: 0, calUntil: 0, count: 0, det: false, lastLoud: 0 };
+function fakeCalibrate() { fake.calUntil = Date.now() + 2000; liveBoardMsg({ type: 'calibration', payload: { state: 'started' } }); }
+function fakeStep() {
+  const now = Date.now(), level = fake.flow * (1 + 0.15 * gauss()) + fake.burst, thr = fake.flow * fake.factor + fake.margin;
+  fake.burst *= 0.55;
+  if (fake.calUntil) {
+    if (now >= fake.calUntil) { fake.calUntil = 0; liveBoardMsg({ type: 'calibration', payload: { state: 'done', flow_level: fake.flow, threshold: thr } }); }
+  } else if (level > thr) {
+    fake.lastLoud = now;
+    if (!fake.det) { fake.det = true; fake.count++; liveBoardMsg({ type: 'tap_detected', payload: { kind: 'tap', level, sharpness: 2.4, count: fake.count } }); }
+  } else if (fake.det && now - fake.lastLoud > 400) { fake.det = false; liveBoardMsg({ type: 'tap_ended', payload: {} }); }
+  liveBoardMsg({ type: 'tube_sound', payload: { level, chunk: level * 0.6, sharpness: fake.det ? 2.4 : 1.1, flow_level: fake.calUntil ? null : fake.flow, threshold: fake.calUntil ? null : thr, detected: fake.det } });
+}
+document.getElementById('btnFakeBoard').onclick = e => {
+  LB.fake = !LB.fake; e.target.classList.toggle('primary', LB.fake);
+  e.target.textContent = LB.fake ? 'Stoppa demo' : 'Demo utan kort';
+  clearInterval(fake.timer);
+  if (LB.fake) { LB.pts.length = 0; resetSensor(sensorById[liveIdFor(mode)]); fakeCalibrate(); fake.timer = setInterval(fakeStep, 100); }
+};
+lCanvas.onclick = () => { if (LB.fake) fake.burst = fake.flow * (4 + Math.random() * 4); };
 
 /* =================== Three.js-grund =================== */
 const host = document.getElementById('three');
@@ -963,6 +1185,9 @@ function animate() {
   }
   for (const p of view.pipes) if (sensorById[p.to].risk >= 60) p.mesh.material.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 6);
   for (const o of Object.values(view.locObjs ?? {})) o.sphere.scale.setScalar(1 + 0.3 * Math.sin(t * 7));
+  const lo = view.sensorObjs[liveIdFor(mode)];
+  if (lo && LB.detected && LB.active()) lo.body.scale.setScalar(1.6 + 0.4 * Math.sin(t * 20));
+  drawLive();
   controls.update();
   renderer.render(view.scene, camera); labelRenderer.render(view.scene, camera);
 }
@@ -1146,9 +1371,14 @@ function renderDetail() {
   document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
   document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'kalibrerar…' : `${s.risk.toFixed(0)} %`;
   document.getElementById('dStatus').innerHTML = statusHTML(st);
-  const vb = document.getElementById('btnValve'), canValve = VALVE_SYS.has(s.sys) || s.sys === 'sp';
-  document.getElementById('dValve').innerHTML = canValve ? `Avstängningsventil: <b>${s.valveClosed ? 'stängd' : 'öppen'}</b>` : 'Självfallsledning, ingen ventil: larm går till drift';
-  vb.disabled = !canValve; vb.textContent = s.valveClosed ? 'Öppna ventil' : 'Stäng ventil';
+  const vb = document.getElementById('btnValve'), pol = valvePolicy(s), state = `<b>${s.valveClosed ? 'stängd' : 'öppen'}</b>`;
+  document.getElementById('dValve').innerHTML =
+    pol === 'auto' ? `Motorstyrd zonventil: ${state}`
+    : pol === 'confirm' ? `Sektioneringsventil i marknätet: ${state}${s.proposedAt && !s.valveClosed ? ' · <b style="color:#f18a59">avstängning föreslagen</b>' : ''}`
+    : s.sys === 'sp' ? 'Sprinkler stängs aldrig av systemet (brandskydd): larm till drift'
+    : s.sys === 'geo' ? 'Köldbärarkrets: larm till drift' : 'Självfallsledning, ingen ventil: larm till drift';
+  vb.disabled = pol === 'alarm';
+  vb.textContent = s.valveClosed ? 'Öppna ventil' : pol === 'confirm' ? (s.proposedAt ? 'Bekräfta avstängning' : 'Stäng ventil (drift)') : 'Stäng ventil';
   const h = s.hist;
   lineChart('cRisk', h.risk, h.t, { min: 0, max: 100, unit: '%', digits: 0, threshold: 60 });
   lineChart('cNoise', h.noise, h.t, { unit: 'dB' });
@@ -1224,12 +1454,16 @@ function renderSave() {
   let h = `<div><b>${s.id} · ${s.name}</b></div>`;
   h += row('AI-uppskattat läckflöde', `${fmtNum(s.estPeak, 2)} l/s`);
   h += row('Upptäckt efter', sec(s.detectedAt));
-  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}` : VALVE_SYS.has(s.sys) ? (s.valveClosed ? 'stängd' : 'öppen') : 'ingen, larm till drift');
+  const pol = valvePolicy(s);
+  h += row('Ventil', s.closedAt ? `stängd efter ${sec(s.closedAt)}${s.closedBy === 'auto' ? ' (automatiskt)' : ' (av drift)'}`
+    : pol === 'confirm' ? (s.proposedAt ? 'föreslagen, väntar på drift' : 'öppen')
+    : pol === 'auto' ? (s.critAt && !(s.zN > 3 && s.zH > 3) ? 'öppen, väntar på andra signal' : 'öppen')
+    : 'ingen avstängning, larm till drift');
   if (WATER_SYS.has(s.sys)) {
     const without = s.estPeak * D * 86400;
     h += row('Förlorat vatten', `${fmtL(s.lostL)} liter`);
     h += row(`Utan sensorer (${D} dygn)`, `≈ ${fmtL(without)} liter`);
-    h += row('Sparat', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
+    h += row(s.closedAt ? 'Sparat' : 'Sparas om den stängs nu', `≈ ${fmtL(Math.max(0, without - s.lostL))} liter`, 'saved');
   } else h += row('Påverkan', s.sys === 'geo' ? 'köldbärare i mark' : 'fukt- och miljöskada');
   el.innerHTML = h;
 }
@@ -1289,7 +1523,7 @@ document.getElementById('btnReset').onclick = () => {
   document.getElementById('incident').innerHTML = '<span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span>';
   updateLocMarkers(); updateUI();
 };
-document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, false); updateUI(); };
+document.getElementById('btnValve').onclick = () => { const s = sensorById[selected[mode]]; s.valveClosed ? openValve(s) : closeValve(s, valvePolicy(s) === 'confirm' ? 'confirmed' : 'manual'); updateUI(); };
 document.getElementById('btnHidden').onclick = () => { METERS[mode].hidden = !METERS[mode].hidden; updateUI(); };
 document.getElementById('autoShut').onchange = e => { autoShut = e.target.checked; };
 document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
