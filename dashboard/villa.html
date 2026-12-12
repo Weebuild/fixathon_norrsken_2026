@@ -18,7 +18,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text-primary);
-    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
   button { white-space: nowrap; font: inherit; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border);
     border-radius: 6px; padding: 6px 10px; cursor: pointer; }
   button:hover { border-color: #4a4b4e; }
@@ -34,6 +34,8 @@
   header h1 { font-size: 15px; margin: 0; font-weight: 600; white-space: nowrap; }
   header .sub { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   header .spacer { flex: 1; }
+  header > button, header > .seg, header > .chip { flex-shrink: 0; }
+  header .sub { display: none; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
     border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
   .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
@@ -123,6 +125,61 @@
   .auto { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .lbl.loc { border-color: #dc3c3d; color: #fff; background: rgba(70,16,16,.88); font-size: 10.5px; }
   #nResult b { color: var(--text-primary); }
+  /* roller */
+  body[data-roll="agare"] .vvs-only { display: none !important; }
+  body[data-roll="vvs"] .agare-only { display: none !important; }
+  /* statuskort */
+  .hero { padding: 14px; border-width: 1px; }
+  .hero .hk { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+  .hero .ht { font-size: 21px; font-weight: 700; line-height: 1.2; margin: 3px 0 4px; }
+  .hero .hs { color: var(--text-secondary); font-size: 13px; }
+  .hero.ok { border-color: #1f5a2a; background: linear-gradient(180deg, #16241a, var(--surface-2)); }
+  .hero.ok .ht { color: #7fe08d; }
+  .hero.alarm { border-color: #8a2a2a; background: linear-gradient(180deg, #3a1515, var(--surface-2)); animation: pulse 1.4s ease-in-out infinite; }
+  .hero.alarm .ht { color: #ff8a8a; }
+  .hero.stopped { border-color: #8a5a1f; background: linear-gradient(180deg, #33240f, var(--surface-2)); }
+  .hero.stopped .ht { color: #ffc070; }
+  .hero.learn .ht { color: #9cc3f0; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(220,60,61,.25); } }
+  .hero .bar { height: 6px; background: #2b2c2e; border-radius: 3px; overflow: hidden; margin: 8px 0 6px; }
+  .hero .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .hero ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
+  .hero .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .hero .facts div { background: rgba(0,0,0,.25); border-radius: 6px; padding: 6px 8px; }
+  .hero .facts span { display: block; font-size: 10.5px; color: var(--text-secondary); }
+  .hero .facts b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .hero .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  /* VVS-panel */
+  .tech { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 8px; font-size: 12px; }
+  .tech div { background: #1b1b1c; border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+  .tech span { display: block; color: var(--text-secondary); font-size: 10.5px; }
+  .zbars { display: grid; gap: 4px; margin: 4px 0 8px; font-size: 12px; }
+  .zbar { display: grid; grid-template-columns: 64px 1fr 92px; gap: 8px; align-items: center; }
+  .zbar .tr { height: 8px; background: #2b2c2e; border-radius: 4px; overflow: hidden; }
+  .zbar .tr i { display: block; height: 100%; border-radius: 4px; }
+  .zbar em { font-style: normal; color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+  .cause { font-size: 12.5px; background: #24303f; border: 1px solid #355070; border-radius: 6px; padding: 7px 9px; margin-bottom: 8px; }
+  /* mobilnotis, bildtext, hemknapp */
+  .toast { position: absolute; right: 14px; top: 56px; z-index: 5; width: 320px; background: rgba(245,245,247,.97); color: #111;
+    border-radius: 16px; padding: 10px 13px; box-shadow: 0 12px 40px rgba(0,0,0,.5); font-size: 13px;
+    transform: translateY(-140%); transition: transform .45s cubic-bezier(.2,.9,.3,1.2); }
+  .toast.show { transform: none; }
+  .toast .app { font-size: 11px; color: #666; display: flex; justify-content: space-between; margin-bottom: 2px; }
+  .toast b { display: block; }
+  #caption { position: absolute; left: 14px; bottom: 40px; z-index: 4; max-width: calc(100% - 430px); text-align: left;
+    background: rgba(15,16,18,.88); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; font-size: 17px; display: none; }
+  #homeBtn { position: absolute; right: 14px; top: 12px; z-index: 3; }
+  .lbl.comp.dim { display: none; }
+  #legend .opt { color: var(--text-secondary); }
+  #report { display: none; }
+  @media print {
+    body { overflow: visible; background: #fff; color: #000; }
+    body > *:not(#report) { display: none !important; }
+    #report { display: block; font: 12pt/1.5 -apple-system, sans-serif; padding: 10mm; color: #000; }
+    #report h1 { font-size: 20pt; margin: 0 0 4pt; } #report table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
+    #report td { border-bottom: 1px solid #ccc; padding: 4pt 2pt; color: #000; } #report td:first-child { color: #555; width: 45%; }
+    #report .small { color: #555; font-size: 9pt; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -136,8 +193,10 @@
   <h1 id="title">Villa · vatten och värme</h1>
   <span class="sub" id="subtitle"></span>
   <span class="spacer"></span>
+  <div class="seg" id="roleSeg" title="Visa för husägare eller för VVS-tekniker"><button data-roll="agare">Husägare</button><button data-roll="vvs">VVS-tekniker</button></div>
+  <button id="btnDemo" title="Spelar upp ett scenario med en läcka under diskbänken">▶ Spela upp demo</button>
   <div class="seg" style="display:none"><button id="mCampus">Campus</button><button id="mBuilding" class="on">Villa</button></div>
-  <button onclick="location.href='index.html'" title="Tillbaka till campus och Studiecentrum">← LTH-campus</button>
+  <button onclick="location.href='index.html'" title="Tillbaka till campus och Studiecentrum">← Campus</button>
   <span class="chip" id="chipLive"><span class="dot"></span><span id="chipLiveText">Atech-kort: ej anslutet</span></span>
   <button id="btnConnect" class="primary">Anslut Atech-kort</button>
   <button id="btnView">Schematisk vy</button>
@@ -150,6 +209,9 @@
     <div id="three"></div>
     <div id="labels"></div>
     <div id="legend"></div>
+    <button id="homeBtn">⟲ Hela huset</button>
+    <div class="toast" id="toast"></div>
+    <div id="caption"></div>
     <div id="hint">Dra för att rotera · scrolla för att zooma · högerklick för att panorera · klicka på en sensor</div>
     <div id="schematic">
       <h3 id="schemTitle">Schema</h3>
@@ -158,6 +220,8 @@
   </section>
 
   <aside>
+    <div class="card hero" id="hero"><div id="heroBody"></div><div id="heroActs" class="acts"></div></div>
+
     <div class="card save" id="saveCard">
       <h2>Vattenbesparing</h2>
       <div class="note">Prognos per år (ändra antal villor nedan)</div>
@@ -169,6 +233,7 @@
         <label for="aF">Snittflöde per läcka (l/s, rinnande WC ≈ 0,05)</label><input id="aF" type="number" value="0.05" step="0.01" min="0">
         <label for="aD">Dygn till upptäckt utan sensorer</label><input id="aD" type="number" value="60" min="0">
         <label for="aH">Timmar till avstängning med systemet</label><input id="aH" type="number" value="0.1" step="0.1" min="0">
+        <label for="aP">Vattenpris inkl. avlopp (kr/m³, antagande)</label><input id="aP" type="number" value="50" min="0">
       </div></details>
       <div class="incident" id="incident"><span class="note">Ingen läcka än. Välj en sensor och tryck på "Simulera läcka".</span></div>
     </div>
@@ -188,17 +253,18 @@
         <div><div class="note">AI-bedömd läckagerisk</div><div class="risk-big" id="dRisk">–</div></div>
         <div id="dStatus"></div>
       </div>
+      <div id="dTech" class="vvs-only"></div>
       <div class="valve-row"><span id="dValve"></span><button id="btnValve">Stäng ventil</button></div>
-      <label class="note auto"><input type="checkbox" id="autoShut" checked> Stäng vattenfelsbrytaren (motorventil efter vattenmätaren) automatiskt vid Läcka på kall- eller varmvatten. Kräver att ljud och fukt är överens. Värmesystem och avlopp ger larm till ägaren.</label>
+      <label class="note auto vvs-only"><input type="checkbox" id="autoShut" checked> Stäng vattenfelsbrytaren (motorventil efter vattenmätaren) automatiskt vid Läcka på kall- eller varmvatten. Kräver att ljud och fukt är överens. Värmesystem och avlopp ger larm till ägaren.</label>
       <div class="chart" id="cRisk"><div class="ct"><span>Läckagerisk (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cNoise"><div class="ct"><span>Ljudnivå i röret (dB, akustisk läckagesignal)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div class="chart" id="cHum"><div class="ct"><span>Luftfuktighet vid sensorn (%)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
-      <div class="chart" id="cTemp"><div class="ct"><span>Rörtemperatur (°C)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
+      <div class="chart vvs-only" id="cTemp"><div class="ct"><span>Rörtemperatur (°C)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
     </div>
 
     <div class="card" id="nightCard">
       <h2>Nattflödesanalys</h2>
-      <div class="meta" id="nMeta">Inkommande vattenmätare. Mitt i natten ska flödet vara nära noll, så ett förhöjt nattminimum avslöjar dolda läckor. Simulerat dygn: en halvtimme per halv sekund.</div>
+      <div class="meta vvs-only" id="nMeta">Inkommande vattenmätare. Mitt i natten ska flödet vara nära noll, så ett förhöjt nattminimum avslöjar dolda läckor. Simulerat dygn: en halvtimme per halv sekund.</div>
       <div class="chart" id="cFlow"><div class="ct"><span id="nTitle">Flöde in (m³/h)</span><span class="cv"></span></div><svg></svg><div class="tip"></div></div>
       <div id="nResult" class="note" style="margin-top:6px"></div>
       <div class="valve-row" style="margin-top:8px"><span class="note">Dold läcka där ingen sensor sitter, t.ex. ett rinnande WC (0,03 l/s)</span><button id="btnHidden">Simulera dold läcka</button></div>
@@ -209,7 +275,7 @@
       <div class="alerts" id="alerts"><div class="empty">Inga larm.</div></div>
     </div>
 
-    <div class="card">
+    <div class="card vvs-only">
       <h2 id="tblTitle">Sensorer</h2>
       <div class="tblwrap">
       <table>
@@ -219,14 +285,14 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card vvs-only">
       <h2>Rådata från Atech-kortet</h2>
       <div class="note" style="margin-bottom:6px">Kortet läses via Web Serial (Chrome/Edge, USB-datakabel, 115200 baud, en JSON-rad per event)
         och driver live-sensorn B2 på tvättstugans golv. Mikrofon ger ljudnivå, AHT20 ger temp och fukt, IMU ger vibration.</div>
       <div id="rawlog">–</div>
     </div>
 
-    <div class="note">
+    <div class="note vvs-only">
       AI-modell: varje sensor kalibrerar sin egen baslinje (första ca 15 s) och räknar avvikelser (z-värden) för ljud, fukt,
       temperaturfall och vibration. Avvikelserna viktas ihop till en läckagerisk med en logistisk funktion, och ljudavvikelsen
       ger ett uppskattat läckflöde i l/s. Nattflödesanalysen jämför mätarens nattminimum mot ett inlärt normalvärde.
@@ -235,6 +301,7 @@
     </div>
   </aside>
 </main>
+<div id="report"></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -335,6 +402,21 @@ const sensors = [
   valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, loc: null,
 }));
 const sensorById = Object.fromEntries(sensors.map(s => [s.id, s]));
+// Rum (för husägaren) och teknisk data (för VVS). Typiska val i en svensk villa, illustrativt.
+const TECH = {
+  B1: ['vid vattenmätaren', 'PEM 32 servis, Cu 22 mm efter mätaren', 'Huvudkran och mätarkopplingar', 'Läckande packning i mätarkopplingen eller huvudkranen'],
+  B2: ['i tvättstugan', 'Cu 15 mm, PEX 16 till tvättmaskin', 'Tvättmaskinsventil, beredarens säkerhetsventil', 'Tvättmaskinens slang eller beredarens säkerhetsventil'],
+  B3: ['under diskbänken', 'PEX 16 i rör-i-rör, Cu 12 till blandare', 'Diskmaskinsventil och blandarslangar', 'Läckande koppling eller slang till diskmaskinen'],
+  B4: ['i badrummet på övervåningen', 'PEX 16 i rör-i-rör från kopplingsskåp', 'Golvbrunn med klämring, WC-anslutning, tätskikt', 'Otät klämring i golvbrunnen eller läckande WC-anslutning'],
+  B5: ['vid utekranen', 'Cu 15 mm genom yttervägg', 'Frostfri utekastare', 'Frostsprängd utekastare inne i väggen'],
+  B6: ['vid radiatorerna', 'Cu 15 mm / PEX 16 radiatorledning', 'Radiatorventiler och luftningsskruvar', 'Läckande radiatorventil eller koppling'],
+  B7: ['vid golvvärmefördelaren', 'PEX 16 golvvärmeslinga', 'Fördelare med flödesmätare', 'Otät koppling på golvvärmefördelaren'],
+  B8: ['vid kollektorslangen i trädgården', 'PE 40 kollektor, köldbärare etanol/vatten', 'Kollektorslang och borrhålsanslutning', 'Läckage i kollektorslangen, köldbärare ut i marken'],
+  B9: ['under källargolvet', 'PP/PVC 110 bottenledning', 'Bottenledning och golvbrunnsanslutning', 'Spricka eller sättning i bottenledningen'],
+  B10: ['vid stupröret', 'PVC 110 dagvatten', 'Stuprörsanslutning och dagvattenbrunn', 'Stopp eller otät anslutning vid stupröret'],
+  B11: ['i källarväggen', 'Dränering PVC 110, spolbrunn', 'Dränering och spolbrunn', 'Igensatt dränering eller högt grundvatten'],
+};
+for (const [id, [room, pipe, part, cause]] of Object.entries(TECH)) Object.assign(sensorById[id], { room, pipe, part, cause });
 
 let mode = 'building';
 const selected = { campus: 'S2', building: 'B2' };
@@ -366,7 +448,8 @@ function scoreRisk(s) {
     return Math.max(0, sign * (recent - mean(ref)) / sd);
   };
   s.zN = z('noise'); s.zH = z('hum');
-  const x = 0.55 * s.zN + 0.45 * s.zH + 0.35 * z('temp', -1) + 0.25 * z('vib') - 5;
+  s.zT = z('temp', -1); s.zV = z('vib');
+  const x = 0.55 * s.zN + 0.45 * s.zH + 0.35 * s.zT + 0.25 * s.zV - 5;
   return 100 / (1 + Math.exp(-x));
 }
 function tick() {
@@ -407,7 +490,7 @@ function tick() {
 
 /* =================== Läcka, ventil, lokalisering =================== */
 function startLeak(s) {
-  Object.assign(s, { leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null });
+  Object.assign(s, { acked: false, leakTarget: 1, valveClosed: false, lostL: 0, estPeak: 0, leakStartAt: Date.now(), detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null });
   lastIncidentId = s.id; pickLoc(s);
 }
 // auto: zonventil i ett hus. confirm: sektioneringsventil i marknätet (driften bekräftar). alarm: ingen avstängning av systemet.
@@ -584,7 +667,7 @@ function setLiveChip() {
 }
 function resetSensor(s) {
   for (const k in s.hist) s.hist[k] = [];
-  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null });
+  Object.assign(s, { leak: 0, leakTarget: 0, risk: 0, statusKey: 'good', valveClosed: false, lostL: 0, trueFlow: 0, estFlow: 0, estPeak: 0, leakStartAt: null, detectedAt: null, critAt: null, closedAt: null, proposedAt: null, closedBy: null, loc: null, acked: false, _toastC: null, _toastV: null });
 }
 
 /* =================== Three.js-grund =================== */
@@ -637,7 +720,7 @@ function roundedCurve(pts3, r) {
 const VIEWS = {};
 const newView = (home, top) => ({ scene: makeScene(), pipes: [], flows: [], pickables: [], sensorObjs: {}, labels: [], sysObjs: [], home, top });
 function addLabel(view, text, cls, pos, sys) {
-  const el = document.createElement('div'); el.className = 'lbl ' + cls; el.innerHTML = text;
+  const el = document.createElement('div'); el.className = 'lbl ' + cls; el.innerHTML = text; if (sys) el.dataset.sys = sys;
   const o = new CSS2DObject(el); o.position.set(...pos); view.scene.add(o); view.labels.push(el);
   if (sys) view.sysObjs.push({ sys, obj: o });
   return el;
@@ -989,6 +1072,7 @@ function select(id) {
   if (s.mode !== mode) setMode(s.mode);
   if (hidden.has(s.sys)) { hidden.delete(s.sys); renderLegend(); applyVisibility(); }
   selected[mode] = id; updateUI();
+  const p = s.pos3; flyTo({ pos: [p[0] - 7, p[1] + 4.5, p[2] + 8], target: p });
 }
 function setMode(m, instant = false) {
   if (m === mode && !instant) return;
@@ -1014,6 +1098,7 @@ function setMode(m, instant = false) {
 }
 document.getElementById('mCampus').onclick = () => setMode('campus');
 document.getElementById('mBuilding').onclick = () => setMode('building');
+document.getElementById('homeBtn').onclick = () => flyTo(VIEWS[mode].home);
 document.getElementById('btnView').onclick = () => {
   schematicView = !schematicView;
   document.getElementById('btnView').classList.toggle('active', schematicView);
@@ -1027,7 +1112,8 @@ function renderDetail() {
   document.getElementById('dSys').innerHTML = `<span class="sws">${SYS_KINDS[s.sys].map(k => `<span style="display:inline-block;width:14px;height:4px;border-radius:2px;background:${KIND[k].color}"></span>`).join(' ')}</span>${SYS[s.sys].label}`;
   const liveTxt = s.id === liveIdFor(mode) ? (liveConnected ? ' Live-data från Atech-kortet.' : ' Kopplad till Atech-kortet, simulerar tills kortet är anslutet.') : ' Simulerad sensornod (samma hårdvara som live-noden).';
   document.getElementById('dMeta').textContent = `${s.desc ? s.desc + ' ' : ''}Typiska problem: ${SYS[s.sys].issue}.${liveTxt}`;
-  document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'kalibrerar…' : `${s.risk.toFixed(0)} %`;
+  document.getElementById('dRisk').textContent = s.hist.noise.length < CALIB ? 'lär sig…' : `${s.risk.toFixed(0)} %`;
+  renderTech(s);
   document.getElementById('dStatus').innerHTML = statusHTML(st);
   const vb = document.getElementById('btnValve'), pol = valvePolicy(s), state = `<b>${s.valveClosed ? 'stängd' : 'öppen'}</b>`;
   document.getElementById('dValve').innerHTML =
@@ -1070,8 +1156,12 @@ function updateUI() {
     for (const m of [o.body.material, o.beacon.material]) { m.color.set(st.color); m.emissive.set(st.color); }
     o.label.innerHTML = `<span class="st" style="background:${st.color}"></span>${s.id}${s.live ? ' · Atech live' : ''} · ${s.risk.toFixed(0)} %`;
   }
+  const selSys = sensorById[selected[mode]].sys, showAll = document.body.dataset.roll === 'vvs';
+  for (const el of view.labels) if (el.classList.contains('comp') && el.dataset.sys) el.classList.toggle('dim', !showAll && el.dataset.sys !== selSys);
+  const anyAlarm = list.some(s => s.risk >= 60 && !s.valveClosed);
   for (const p of view.pipes) {
     const alarm = sensorById[p.to].risk >= 60;
+    p.mesh.material.opacity = anyAlarm && !alarm ? 0.18 : 0.92;
     const c = alarm ? ALARM_COLOR : KIND[p.kind].color;
     p.mesh.material.color.set(c); p.mesh.material.emissive.set(c);
     if (!alarm) p.mesh.material.emissiveIntensity = 0.25;
@@ -1086,6 +1176,7 @@ function updateUI() {
   });
   renderSave();
   renderNight();
+  renderHero();
   const sel = sensorById[selected[mode]];
   document.getElementById('btnLeak').textContent = sel.leakTarget ? `Stoppa läcka (${sel.id})` : `Simulera läcka (${sel.id})`;
   renderDetail();
@@ -1100,11 +1191,89 @@ function logNote(s, text, color, icon) {
   alertsEl.prepend(d);
 }
 const A = id => +document.getElementById(id).value || 0;
+const $ = id => document.getElementById(id);
+const hhmm = t => new Date(t).toLocaleTimeString('sv-SE');
+function causeText(s) {
+  const n = (s.zN ?? 0) > 3, h = (s.zH ?? 0) > 3;
+  const why = n && h ? 'ljud och fukt samtidigt: aktivt läckage' : n ? 'ljud utan fukt: läckage i vägg eller under golv, eller tryckfall'
+    : h ? 'fukt utan ljud: droppläckage eller kondens' : 'svag avvikelse, bevakas';
+  return { cause: s.cause, why };
+}
+function renderTech(s) {
+  const bar = (k, z, c) => `<div class="zbar"><span>${k}</span><div class="tr"><i style="width:${Math.min(100, (z ?? 0) / 8 * 100)}%;background:${(z ?? 0) > 3 ? '#f18a59' : c}"></i></div><em>${fmtNum(z ?? 0, 1)} σ</em></div>`;
+  let h = `<div class="tech"><div><span>Rör</span><b>${s.pipe}</b></div><div><span>Komponent</span><b>${s.part}</b></div>
+    <div><span>Uppskattat läckflöde</span><b>${fmtNum(s.estFlow * 60, 1)} l/min</b></div><div><span>Ventil</span><b>${VALVE_SYS.has(s.sys) ? 'Vattenfelsbrytare efter VM' : 'Ingen, larm'}</b></div></div>`;
+  h += `<div class="note" style="margin-bottom:2px">Avvikelse från sensorns egen baslinje (σ = normalt brus, larm vid 3)</div><div class="zbars">${bar('Ljud', s.zN, '#338ced')}${bar('Fukt', s.zH, '#338ced')}${bar('Temp.fall', s.zT, '#338ced')}${bar('Vibration', s.zV, '#338ced')}</div>`;
+  if (s.risk >= 30) { const c = causeText(s); h += `<div class="cause">Sannolik orsak: <b>${c.cause}</b><br><span class="note">Signalbild: ${c.why}.</span></div>`; }
+  $('dTech').innerHTML = h;
+}
+function toast(title, body) {
+  const t = $('toast');
+  t.innerHTML = `<div class="app"><span>💧 LÄCKAGEVAKT</span><span>nu</span></div><b>${title}</b><div>${body}</div>`;
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 9000);
+}
+function renderHero() {
+  const list = modeSensors(), el = $('hero'), body = $('heroBody'), acts = $('heroActs');
+  const n = Math.min(CALIB, list[0].hist.noise.length);
+  const inc = sensorById[lastIncidentId], active = inc && inc.leakStartAt && !inc.acked ? inc : null;
+  const vvs = document.body.dataset.roll === 'vvs';
+  let cls, h, a = '';
+  if (n < CALIB) {
+    cls = 'learn'; h = `<div class="hk">Startar</div><div class="ht">Lär sig ditt hus</div><div class="bar"><i style="width:${n / CALIB * 100}%"></i></div>
+      <div class="hs">Varje sensor lär sig sitt normala ljud och sin normala fukt (${Math.round(n / 2)} av ${CALIB / 2} s).</div>`;
+  } else if (!active) {
+    const watch = list.filter(s => s.risk >= 30);
+    cls = 'ok'; h = `<div class="hk">Status</div><div class="ht">✓ Allt ser bra ut</div><div class="hs">${list.length} sensorer bevakar vatten, värme och avlopp. ${watch.length ? `Bevakar ${watch.map(s => s.room).join(', ')}.` : 'Ingen läcka.'}</div>`;
+  } else {
+    const s = active, closed = !!s.closedAt, room = s.room;
+    cls = closed ? 'stopped' : 'alarm';
+    const title = closed ? `Läcka ${room}. Vattnet är avstängt.` : s.risk >= 60 ? `Läcka ${room}` : `Misstänkt läcka ${room}`;
+    const sub = closed ? `Vattenfelsbrytaren stängde kl ${hhmm(s.closedAt)}${s.closedBy === 'auto' ? ', automatiskt' : ''}.`
+      : VALVE_SYS.has(s.sys) ? (s.risk >= 80 ? 'Väntar på att ljud och fukt ska vara överens, sedan stängs vattnet.' : 'AI:n analyserar ljud och fukt.') : 'Det här systemet har ingen avstängning. Åtgärda snarast.';
+    h = `<div class="hk">${closed ? 'Under kontroll' : 'Larm'} · ${s.id}</div><div class="ht">${title}</div><div class="hs">${sub}</div>
+      <div class="facts"><div><span>Upptäckt efter</span><b>${s.detectedAt ? fmtNum((s.detectedAt - s.leakStartAt) / 1000, 0) + ' s' : '…'}</b></div>
+      <div><span>Läckte ut</span><b>${fmtL(s.lostL)} l</b></div><div><span>Flöde</span><b>${fmtNum(s.estPeak * 60, 1)} l/min</b></div></div>`;
+    const steps = vvs
+      ? [`Kontrollera ${s.part.toLowerCase()}.`, `Sannolik orsak: ${s.cause.toLowerCase()}.`, 'Åtgärda och tryckprova, kontrollera fukt i omgivande konstruktion.', 'Öppna ventilen och kvittera larmet.']
+      : (closed ? ['Torka upp vattnet och lägg ut en handduk.', 'Öppna inte vattnet igen innan läckan är lagad.', 'Ring en VVS-firma.', 'Spara händelserapporten till försäkringsbolaget.']
+                : ['Gå till platsen och titta efter vatten.', VALVE_SYS.has(s.sys) ? 'Vattnet stängs automatiskt om läckan bekräftas.' : 'Ring en VVS-firma.', 'Torka upp och flytta saker som kan ta skada.']);
+    h += `<ol>${steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
+    a = `<button data-act="report">Händelserapport</button>${vvs ? '' : '<button data-act="call">Ring VVS-firma</button>'}<button data-act="ack">Kvittera</button>`;
+  }
+  el.className = 'card hero ' + cls;
+  body.innerHTML = h;
+  if (acts._a !== a) { acts._a = a; acts.innerHTML = a; }
+  // notiser
+  if (active && active.risk >= 60 && active._toastC !== active.leakStartAt) { active._toastC = active.leakStartAt; toast(`Läcka ${active.room}`, VALVE_SYS.has(active.sys) ? 'Vi bekräftar med en andra sensor och stänger vattnet automatiskt.' : 'Ring en VVS-firma. Systemet kan inte stängas automatiskt.'); }
+  if (active && active.closedAt && active._toastV !== active.closedAt) { active._toastV = active.closedAt; toast('Vattnet är avstängt', `Läckan ${active.room} stoppades efter ${fmtNum((active.closedAt - active.leakStartAt) / 1000, 0)} s. Ca ${fmtL(active.lostL)} liter läckte ut.`); }
+}
+$('heroActs').addEventListener('click', e => {
+  const act = e.target.dataset?.act, s = sensorById[lastIncidentId]; if (!act || !s) return;
+  if (act === 'ack') { s.acked = true; logNote(s, 'Larm kvitterat', '#9c9c9c', '✓'); }
+  if (act === 'call') { logNote(s, 'VVS-firma kontaktad (demo)', '#338ced', '☎'); toast('VVS-jour kontaktad', 'Rörjouren har fått plats, sensordata och sannolik orsak.'); }
+  if (act === 'report') printReport(s);
+  updateUI();
+});
+function printReport(s) {
+  const P = A('aP'), row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`, t = x => x ? new Date(x).toLocaleString('sv-SE') : '–';
+  const c = causeText(s);
+  $('report').innerHTML = `<h1>Händelserapport: vattenläcka</h1><div class="small">Läckagevakt · villa (demo) · skapad ${new Date().toLocaleString('sv-SE')}</div>
+  <table>${row('Plats', `${s.name} (${s.id})`)}${row('System', SYS[s.sys].label)}${row('Rör / komponent', `${s.pipe} · ${s.part}`)}
+  ${row('Läckan började', t(s.leakStartAt))}${row('Upptäckt', t(s.detectedAt))}${row('Vattnet avstängt', s.closedAt ? `${t(s.closedAt)} (${s.closedBy === 'auto' ? 'automatiskt' : 'manuellt'})` : 'nej')}
+  ${row('Uppskattat läckflöde', `${fmtNum(s.estPeak * 60, 1)} l/min`)}${row('Läckt vatten', `ca ${fmtL(s.lostL)} liter`)}
+  ${row('Utan sensorer (' + A('aD') + ' dygn)', `ca ${fmtL(s.estPeak * A('aD') * 86400)} liter, ca ${fmtNum(s.estPeak * A('aD') * 86400 / 1000 * P, 0)} kr i vatten`)}
+  ${row('Sensorvärden vid larm', `ljud ${fmtNum(s.cur.noise ?? 0, 0)} dB, fukt ${fmtNum(s.cur.hum ?? 0, 0)} %, temp ${fmtNum(s.cur.temp ?? 0, 1)} °C`)}
+  ${row('Avvikelse (σ)', `ljud ${fmtNum(s.zN ?? 0, 1)}, fukt ${fmtNum(s.zH ?? 0, 1)}, temperaturfall ${fmtNum(s.zT ?? 0, 1)}`)}
+  ${row('Sannolik orsak', `${c.cause} (${c.why})`)}</table>
+  <div class="small">Underlag till försäkringsbolag och VVS-firma. Flöde och orsak är AI-uppskattningar från sensordata, inte uppmätta.</div>`;
+  window.print();
+}
 function renderSave() {
   const B = A('aB'), L = A('aL'), F = A('aF'), D = A('aD'), H = A('aH');
   const saved = Math.max(0, B * L * F * (D * 86400 - H * 3600));
   document.getElementById('saveYear').textContent = `≈ ${fmtL(saved)} liter per år`;
-  document.getElementById('saveFormula').textContent = `${B} ${B === 1 ? 'villa' : 'villor'} × ${fmtNum(L, 1)} läckor × ${fmtNum(F, 2)} l/s × (${D} dygn − ${fmtNum(H, 1)} h). Antaganden, inte uppmätt.`;
+  const kr = saved / 1000 * A('aP');
+  document.getElementById('saveFormula').textContent = `${B} ${B === 1 ? 'villa' : 'villor'} × ${fmtNum(L, 1)} läckor × ${fmtNum(F, 2)} l/s × (${D} dygn − ${fmtNum(H, 1)} h). Motsvarar ca ${fmtNum(kr, 0)} kr i vatten och avlopp, utan vattenskadan. Antaganden, inte uppmätt.`;
   const s = sensorById[lastIncidentId], el = document.getElementById('incident');
   if (!s || !s.leakStartAt) return;
   const sec = t => t ? `${fmtNum((t - s.leakStartAt) / 1000, 0)} s` : 'analyserar…';
@@ -1187,11 +1356,38 @@ document.getElementById('autoShut').onchange = e => { autoShut = e.target.checke
 document.querySelectorAll('.assump input').forEach(i => i.oninput = renderSave);
 document.getElementById('btnConnect').onclick = connectSerial;
 
+/* =================== Roll och demo =================== */
+function setRoll(r) {
+  document.body.dataset.roll = r; try { localStorage.setItem('villaRoll', r); } catch {}
+  document.querySelectorAll('#roleSeg button').forEach(b => b.classList.toggle('on', b.dataset.roll === r));
+  updateUI();
+}
+document.querySelectorAll('#roleSeg button').forEach(b => b.onclick = () => setRoll(b.dataset.roll));
+let demoTimers = [];
+function caption(t) { const c = $('caption'); c.style.display = t ? 'block' : 'none'; c.textContent = t; }
+function runDemo() {
+  demoTimers.forEach(clearTimeout); demoTimers = [];
+  $('btnReset').onclick(); select('B3'); flyTo(VIEWS[mode].home);
+  const B3 = sensorById.B3;
+  const script = [
+    [0, 'Läckagevakten lär sig hur huset normalt låter och hur fuktigt det är vid varje rör.'],
+    [16000, 'Natt. Slangen till diskmaskinen börjar läcka under diskbänken.', () => { startLeak(B3); select('B3'); }],
+    [20000, 'Mikrofonen hör läckan, fuktsensorn känner vattnet. Två oberoende signaler är överens.'],
+    [26000, 'Vattenfelsbrytaren stänger vattnet automatiskt och ägaren får en notis.'],
+    [34000, 'Några liter i stället för en vattenskada. Rapporten är klar för försäkringsbolaget.', () => flyTo(VIEWS[mode].home)],
+    [44000, ''],
+  ];
+  for (const [t, text, fn] of script) demoTimers.push(setTimeout(() => { caption(text); fn?.(); updateUI(); }, t));
+}
+$('btnDemo').onclick = runDemo;
+
 /* =================== Start =================== */
 // Demo-genvägar: #leak=B3 startar en läcka på B3 efter kalibreringen, #hidden en dold läcka
 const hv = location.hash.match(/view=(campus|building)/), hl = location.hash.match(/leak=([A-Z]+\d+)/);
 if (/hidden/.test(location.hash)) setTimeout(() => { METERS[mode].hidden = true; }, 18000); // #hidden: dold läcka efter första natten
 setMode('building', true);
+setRoll(/roll=vvs/.test(location.hash) ? 'vvs' : /roll=agare/.test(location.hash) ? 'agare' : (() => { try { return localStorage.getItem('villaRoll'); } catch { return null; } })() || 'agare');
+if (/demo/.test(location.hash)) setTimeout(runDemo, 300);
 if (hl && sensorById[hl[1]]) setTimeout(() => { select(hl[1]); startLeak(sensorById[hl[1]]); updateUI(); }, 17000);
 animate();
 setInterval(tick, 500);
