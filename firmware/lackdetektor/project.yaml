@@ -1,0 +1,167 @@
+# Läckdetektorn från main.cpp (Elias), portad till Atech SDK så att den kan flashas med `atech upload lackdetektor`.
+# Samma firmware på båda korten. PORTARNA: ändra så att de stämmer med korten (kör `atech view lackdetektor`).
+name: lackdetektor
+board: 14port
+feedback: false
+modules:
+  - {id: st7735_tft, instance: st7735_tft,    ports: [1, 2]}
+  - {id: microphone, instance: microphone,    ports: [3, 4]}
+  - {id: button,     instance: button_module, port: 5}
+  - {id: neopixel,   instance: neopixel_grid, port: 6}
+code:
+  globals: |
+    // ---- detection state (se main.cpp för förklaring) ----
+    static float flowLevel = NAN;
+    static float factor = 3.0f;
+    static float margin = 40.0f;
+    static float lastSlice = 0, lastChunk = 0, lastCrest = 0;
+    static bool detected = false, eventLoud = false;
+    static uint32_t lastLoudMs = 0, eventStartMs = 0, flashMs = 400, eventCount = 0, tapCount = 0;
+    static bool calibrating = false;
+    static uint32_t calStart = 0;
+    static double calSum = 0;
+    static uint32_t calN = 0;
+    // Larm från ett annat kort på samma rörsystem (dashboarden skickar "peer_alert" med kortets namn)
+    static uint32_t peerUntil = 0;
+    static char peerFrom[8] = "";
+    static bool peerShown = false;
+    static bool peerActive() { return (int32_t)(peerUntil - millis()) > 0; }
+    static bool streaming = true;
+    static EveryTimer sampleTimer, reportTimer, drawTimer;
+    static int16_t sbuf[512];
+    static int16_t lastFirst[4] = {0, 0, 0, 0};
+
+    static void startCalibration() {
+      calibrating = true; calStart = millis(); calSum = 0; calN = 0;
+      Serial.println("{\"type\":\"calibration\",\"payload\":{\"state\":\"started\",\"seconds\":2}}");
+    }
+    static float threshold() { return isnan(flowLevel) ? NAN : flowLevel * factor + margin; }
+    static bool analyseChunk() {
+      int n = microphone.getSamples(sbuf, 512);
+      if (n < 128) return false;
+      if (sbuf[0] == lastFirst[0] && sbuf[1] == lastFirst[1] && sbuf[2] == lastFirst[2] && sbuf[3] == lastFirst[3]) return false;
+      for (int i = 0; i < 4; i++) lastFirst[i] = sbuf[i];
+      const int slices = 8;
+      int len = n / slices;
+      double total = 0; float maxSlice = 0;
+      for (int k = 0; k < slices; k++) {
+        double e = 0; int base = k * len;
+        for (int i = (k == 0 ? 1 : 0); i < len; i++) { float d = (float)sbuf[base + i] - (float)sbuf[base + i - 1]; e += d * d; }
+        total += e;
+        float r = sqrtf((float)(e / len));
+        if (r > maxSlice) maxSlice = r;
+      }
+      lastChunk = sqrtf((float)(total / (len * slices)));
+      lastSlice = maxSlice;
+      lastCrest = lastChunk > 1 ? maxSlice / lastChunk : 0;
+      return true;
+    }
+    static void setLights() {
+      if (calibrating) { button_module.setColor(255, 160, 0); neopixel_grid.setAll(255, 160, 0); }
+      else if (detected) { button_module.setColor(255, 0, 0); neopixel_grid.setAll(255, 0, 0); }
+      else if (peerActive()) { button_module.setColor(200, 0, 255); neopixel_grid.setAll(200, 0, 255); }
+      else { button_module.setColor(0, 255, 0); neopixel_grid.clear(); neopixel_grid.setPixel(4, 0, 60, 0); }
+      button_module.on();
+      neopixel_grid.show();
+    }
+    static void drawScreen() {
+      st7735_tft.clear();
+      bool peer = !calibrating && !detected && peerActive();
+      uint16_t stateCol = calibrating ? ST7735_TFT::COLOR_YELLOW : detected ? ST7735_TFT::COLOR_RED
+                        : peer ? ST7735_TFT::COLOR_MAGENTA : ST7735_TFT::COLOR_GREEN;
+      st7735_tft.fillRect(0, 0, 80, 26, stateCol);
+      const char* label = calibrating ? "LEARN.." : detected ? "TAP!" : peer ? "PIPE!" : "FLOW OK";
+      st7735_tft.displayText(label, 4, 6, 2, ST7735_TFT::COLOR_BLACK);
+      st7735_tft.displayText(peer ? String("FROM ") + peerFrom : String("LEVEL"), 4, 34, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText(String((int)lastSlice), 4, 44, 2, ST7735_TFT::COLOR_CYAN);
+      float thr = threshold();
+      float full = isnan(thr) ? 3000.0f : thr * 2.0f;
+      int barW = (int)constrain(lastSlice / full * 72.0f, 0.0f, 72.0f);
+      st7735_tft.drawLine(4, 66, 76, 66, ST7735_TFT::COLOR_BLUE);
+      st7735_tft.fillRect(4, 68, barW, 10, detected ? ST7735_TFT::COLOR_RED : ST7735_TFT::COLOR_GREEN);
+      if (!isnan(thr)) st7735_tft.fillRect(4 + 36, 66, 2, 14, ST7735_TFT::COLOR_YELLOW);
+      st7735_tft.displayText("FLOW", 4, 88, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText(isnan(flowLevel) ? String("--") : String((int)flowLevel), 4, 98, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText("TAPS", 4, 112, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText(String((unsigned)tapCount), 4, 122, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText("ALL EVENTS", 4, 136, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.displayText(String((unsigned)eventCount), 4, 146, 1, ST7735_TFT::COLOR_WHITE);
+      st7735_tft.display();
+    }
+    static void printSettings() {
+      Serial.printf("{\"type\":\"settings\",\"payload\":{\"factor\":%.2f,\"margin\":%.0f,\"flash_ms\":%u}}\n", factor, margin, (unsigned)flashMs);
+    }
+  setup: |
+    st7735_tft.setRotation(2);
+    startCalibration();
+    setLights();
+    drawScreen();
+  loop: |
+    // kommandon från dashboarden
+    if (atech_action == "calibrate") { startCalibration(); setLights(); atechDone(); }
+    else if (atech_action == "sensitivity") { float f = atech_value.toFloat(); if (f >= 1.2f && f <= 30.0f) factor = f; printSettings(); atechDone(); }
+    else if (atech_action == "margin") { float m = atech_value.toFloat(); if (m >= 0 && m <= 20000) margin = m; printSettings(); atechDone(); }
+    else if (atech_action == "flash") { int h = atech_value.toInt(); if (h >= 50 && h <= 10000) flashMs = h; printSettings(); atechDone(); }
+    else if (atech_action == "stream") { streaming = !(atech_value == "off" || atech_value == "0" || atech_value == "false"); atechDone(); }
+    else if (atech_action == "reset_count") { eventCount = 0; tapCount = 0; atechDone(); }
+    else if (atech_action == "peer_alert") {
+      peerUntil = millis() + 1500;
+      strncpy(peerFrom, atech_value.c_str(), sizeof(peerFrom) - 1); peerFrom[sizeof(peerFrom) - 1] = 0;
+      peerShown = true; setLights(); drawScreen();
+      Serial.printf("{\"type\":\"peer_alert\",\"payload\":{\"from\":\"%s\"}}\n", peerFrom);
+      atechDone();
+    }
+
+    if (button_module.wasPressed()) {
+      Serial.println("{\"type\":\"button\",\"payload\":{\"pressed\":true}}");
+      startCalibration(); setLights();
+    }
+
+    if (sampleTimer.ready(8)) {
+      uint32_t now = millis();
+      bool fresh = analyseChunk();
+      bool stateChanged = false;
+      if (fresh) {
+        if (calibrating) {
+          calSum += lastChunk; calN++;
+          if (now - calStart >= 2000) {
+            calibrating = false;
+            flowLevel = calN ? (float)(calSum / calN) : 0;
+            detected = false; stateChanged = true;
+            Serial.printf("{\"type\":\"calibration\",\"payload\":{\"state\":\"done\",\"flow_level\":%.0f,\"threshold\":%.0f}}\n", flowLevel, threshold());
+          }
+        } else if (!isnan(flowLevel)) {
+          float thr = threshold();
+          eventLoud = lastSlice > thr;
+          if (eventLoud) {
+            lastLoudMs = now;
+            if (!detected) {
+              detected = true; eventStartMs = now; eventCount++;
+              bool tap = lastCrest >= 1.8f;
+              if (tap) tapCount++;
+              stateChanged = true;
+              Serial.printf("{\"type\":\"tap_detected\",\"payload\":{\"kind\":\"%s\",\"level\":%.0f,\"flow_level\":%.0f,\"threshold\":%.0f,\"sharpness\":%.2f,\"count\":%u}}\n",
+                            tap ? "tap" : "sound", lastSlice, flowLevel, thr, lastCrest, (unsigned)eventCount);
+            }
+            if (now - eventStartMs > 10000) flowLevel = flowLevel * 0.98f + lastChunk * 0.02f;
+          } else {
+            flowLevel = flowLevel * 0.99f + lastChunk * 0.01f;
+          }
+        }
+      }
+      if (detected && !eventLoud && now - lastLoudMs >= flashMs) {
+        detected = false; stateChanged = true;
+        Serial.printf("{\"type\":\"tap_ended\",\"payload\":{\"duration_ms\":%u}}\n", (unsigned)(now - eventStartMs));
+      }
+      if (peerShown && !peerActive()) { peerShown = false; stateChanged = true; }
+      if (stateChanged) setLights();
+      if (reportTimer.ready(100) && streaming) {
+        float thr2 = threshold();
+        Serial.printf("{\"type\":\"tube_sound\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"sharpness\":%.2f,\"flow_level\":%s,\"threshold\":%s,\"detected\":%s}}\n",
+                      lastSlice, lastChunk, lastCrest,
+                      isnan(flowLevel) ? "null" : String((int)flowLevel).c_str(),
+                      isnan(thr2) ? "null" : String((int)thr2).c_str(),
+                      detected ? "true" : "false");
+      }
+      if (stateChanged || drawTimer.ready(250)) drawScreen();
+    }
