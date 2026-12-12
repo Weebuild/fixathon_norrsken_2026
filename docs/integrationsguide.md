@@ -57,6 +57,23 @@ Regler så att det fungerar i dashboarden:
 - Idéer om tid finns: en knapp som skickar `{"key":"button_leak_test"}` för demon, eller ett event
   `leak_local` när fukten stiger snabbt (enkel tröskel på kortet som backup till AI:n).
 
+## Ljuddetektorn i main.cpp (live-kortet i dashboarden)
+
+`main.cpp` (Elias) analyserar mikrofonen på kortet och skickar egna rader. Dashboardens kort
+"Live från Atech-kortet" läser dem och ritar varje bildruta, inte en gång per tick.
+
+| type | när | payload |
+|---|---|---|
+| `tube_sound` | var 100 ms | `level`, `chunk`, `sharpness`, `flow_level`, `threshold`, `detected` |
+| `tap_detected` / `tap_ended` | när ett knack/ljud börjar/slutar | `kind` (tap/sound), `level`, `count` … |
+| `calibration` | start / klar (knappen eller `calibrate`) | `state`, `flow_level`, `threshold` |
+| `button` | knapptryck | `pressed: true` |
+| `settings` | efter `sensitivity`/`margin`/`flash` | `factor`, `margin`, `flash_ms` |
+
+Kommandon från dashboarden: `calibrate`, `sensitivity <1.2–30>`, `reset_count` (knapparna under grafen).
+Fukt och temperatur visas på live-kortet så fort kortet skickar `aht20_humidity`/`aht20_temperature`
+(lägg till AHT20 i firmware). "Demo utan kort" kör samma rader simulerat; klicka i grafen för att knacka.
+
 ## För Martin och Armin (software)
 
 Dashboarden läser kortet i `connectSerial()` och `handleEvent()` i `dashboard/index.html`.
