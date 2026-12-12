@@ -21,8 +21,8 @@ code:
     //   2) bas/diskant-kvoten >= minRatio
     //   3) villkoren håller i minHits färska ljudblock i rad (ca 32 ms per block)
     // Alla tre går att ställa från dashboarden: sensitivity, margin, ratio, hits.
-    static float factor = 3.0f;
-    static float margin = 120.0f;
+    static float factor = 2.5f;
+    static float margin = 80.0f;
     static float minRatio = 2.5f;
     static int minHits = 2;
     static int hits = 0;
@@ -42,6 +42,28 @@ code:
     static EveryTimer sampleTimer, reportTimer, drawTimer;
     static int16_t sbuf[512];
     static int16_t lastFirst[4] = {0, 0, 0, 0};
+    // Ljudfingeravtryck: 8 frekvensband (log10 energi) från en DFT över blocket (512 sampel, 31.25 Hz per bin).
+    // Band: 62-125, 125-250, 250-375, 375-625, 625-1000, 1000-1625, 1625-2625, 2625-8000 Hz.
+    static float bands[8];
+    static const int bandEdge[9] = {2, 4, 8, 12, 20, 32, 52, 84, 256};
+    static float cosTab[512], hann[512];
+    static uint32_t blockNo = 0;
+    static void computeBands(int n) {
+      if (cosTab[0] == 0) for (int i = 0; i < 512; i++) { cosTab[i] = cosf(2 * PI * i / 512); hann[i] = 0.5f - 0.5f * cosf(2 * PI * i / 511); }
+      static float x[512];
+      double dc = 0; for (int i = 0; i < n; i++) dc += sbuf[i]; dc /= n;
+      for (int i = 0; i < 512; i++) x[i] = i < n ? (sbuf[i] - (float)dc) * hann[i] : 0;
+      for (int b = 0; b < 8; b++) {
+        double e = 0;
+        for (int k = bandEdge[b]; k < bandEdge[b + 1]; k++) {
+          float re = 0, im = 0;
+          for (int i = 0, idx = 0; i < 512; i++, idx = (idx + k) & 511) { re += x[i] * cosTab[idx]; im += x[i] * cosTab[(idx + 384) & 511]; }
+          e += re * re + im * im;
+        }
+        bands[b] = log10f((float)(e / (bandEdge[b + 1] - bandEdge[b])) + 1.0f);
+      }
+    }
+    static int lastN = 0;
 
     static void startCalibration() {
       calibrating = true; calStart = millis(); calSum = 0; calN = 0;
@@ -51,6 +73,7 @@ code:
     static bool analyseChunk() {
       int n = microphone.getSamples(sbuf, 512);
       if (n < 128) return false;
+      lastN = n;
       if (sbuf[0] == lastFirst[0] && sbuf[1] == lastFirst[1] && sbuf[2] == lastFirst[2] && sbuf[3] == lastFirst[3]) return false;
       for (int i = 0; i < 4; i++) lastFirst[i] = sbuf[i];
       // DC bort, sedan lågpass (ca 270 Hz vid 16 kHz) = vibrationsbandet, och derivata = diskantbandet
@@ -164,6 +187,14 @@ code:
             Serial.printf("{\"type\":\"calibration\",\"payload\":{\"state\":\"done\",\"flow_level\":%.0f,\"threshold\":%.0f}}\n", flowLevel, threshold());
           }
         } else if (!isnan(flowLevel)) {
+          // fingeravtryck för träning: alla block som sticker upp lite, plus vart 16:e block som tyst-exempel
+          blockNo++;
+          if (streaming && (lastSlice > flowLevel * 2.0f + 40.0f || blockNo % 16 == 0)) {
+            computeBands(lastN);
+            Serial.printf("{\"type\":\"features\",\"payload\":{\"level\":%.0f,\"chunk\":%.0f,\"high\":%.0f,\"ratio\":%.2f,\"sharpness\":%.2f,\"flow_level\":%.0f,\"b\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]}}\n",
+                          lastSlice, lastChunk, lastHigh, lastRatio, lastCrest, flowLevel,
+                          bands[0], bands[1], bands[2], bands[3], bands[4], bands[5], bands[6], bands[7]);
+          }
           float thr = threshold();
           bool hit = lastSlice > thr && lastRatio >= minRatio;
           hits = hit ? hits + 1 : 0;
